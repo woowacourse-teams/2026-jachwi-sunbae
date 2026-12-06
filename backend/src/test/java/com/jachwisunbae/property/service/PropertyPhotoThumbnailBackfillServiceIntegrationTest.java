@@ -104,6 +104,21 @@ class PropertyPhotoThumbnailBackfillServiceIntegrationTest extends IntegrationTe
         verify(photoStorage, never()).download(anyString());
     }
 
+    @Test
+    @DisplayName("지운 매물의 사진은 썸네일을 만들지 않는다")
+    void ignoresPhotosOfDeletedProperty() {
+        // given
+        insertPhoto("photos/members/1/properties/10/c.png");
+        jdbcTemplate.update("UPDATE properties SET deleted_at = NOW(6) WHERE id = 10");
+
+        // when
+        PhotoThumbnailBackfillResult result = service.backfill(0, 20);
+
+        // then
+        assertThat(result.processed()).isZero();
+        verify(photoStorage, never()).download(anyString());
+    }
+
     private long insertPhoto(String storageKey) {
         jdbcTemplate.update("""
                 INSERT INTO property_photos (property_id, member_id, storage_key, content_type, size_bytes, created_at)
