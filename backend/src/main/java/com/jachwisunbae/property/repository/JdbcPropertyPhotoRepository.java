@@ -44,7 +44,7 @@ public class JdbcPropertyPhotoRepository implements PropertyPhotoRepository {
         String sql = """
                 SELECT id, property_id, storage_key, thumbnail_storage_key, content_type, size_bytes, created_at
                 FROM property_photos
-                WHERE property_id = ?
+                WHERE property_id = ? AND deleted_at IS NULL
                 ORDER BY created_at ASC, id ASC
                 """;
         return jdbcTemplate.query(sql, propertyPhotoRowMapper, propertyId);
@@ -53,7 +53,8 @@ public class JdbcPropertyPhotoRepository implements PropertyPhotoRepository {
     @Override
     public int countByPropertyId(final long propertyId) {
         Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM property_photos WHERE property_id = ?", Integer.class, propertyId);
+                "SELECT COUNT(*) FROM property_photos WHERE property_id = ? AND deleted_at IS NULL",
+                Integer.class, propertyId);
         return count == null ? 0 : count;
     }
 
@@ -82,20 +83,23 @@ public class JdbcPropertyPhotoRepository implements PropertyPhotoRepository {
     public Optional<PropertyPhoto> findByIdAndPropertyId(final long photoId, final long propertyId) {
         return jdbcTemplate.query("""
                 SELECT id, property_id, storage_key, thumbnail_storage_key, content_type, size_bytes, created_at
-                FROM property_photos WHERE id = ? AND property_id = ?
+                FROM property_photos WHERE id = ? AND property_id = ? AND deleted_at IS NULL
                 """, propertyPhotoRowMapper, photoId, propertyId).stream().findFirst();
     }
 
+    // POL-PHOTO-007: 사진 행과 파일은 남기고 삭제 시각만 기록한다. 조회·대표 지정·새 PDF에서는 제외한다.
     @Override
     public void deleteById(final long photoId) {
         jdbcTemplate.update("DELETE FROM main_property_photos WHERE property_photos_id = ?", photoId);
-        jdbcTemplate.update("DELETE FROM property_photos WHERE id = ?", photoId);
+        jdbcTemplate.update("UPDATE property_photos SET deleted_at = NOW(6) WHERE id = ? AND deleted_at IS NULL",
+                photoId);
     }
 
     @Override
     public void deleteByPropertyId(final long propertyId) {
         jdbcTemplate.update("DELETE FROM main_property_photos WHERE property_id = ?", propertyId);
-        jdbcTemplate.update("DELETE FROM property_photos WHERE property_id = ?", propertyId);
+        jdbcTemplate.update(
+                "UPDATE property_photos SET deleted_at = NOW(6) WHERE property_id = ? AND deleted_at IS NULL", propertyId);
     }
 
     @Override
@@ -105,7 +109,7 @@ public class JdbcPropertyPhotoRepository implements PropertyPhotoRepository {
         if (count != null && count > 0) {
             return;
         }
-        jdbcTemplate.query("SELECT id FROM property_photos WHERE property_id = ? "
+        jdbcTemplate.query("SELECT id FROM property_photos WHERE property_id = ? AND deleted_at IS NULL "
                         + "ORDER BY created_at ASC, id ASC LIMIT 1",
                 (rs, row) -> rs.getLong("id"), propertyId).stream().findFirst()
                 .ifPresent(photoId -> jdbcTemplate.update(
@@ -127,13 +131,15 @@ public class JdbcPropertyPhotoRepository implements PropertyPhotoRepository {
     }
 
     // 썸네일이 없는 사진을 ID 순서로 나눠 읽는다. 썸네일을 만들 수 없는 사진(HEIC)도 계속 NULL이므로,
-    // 같은 사진을 반복해서 읽지 않도록 마지막으로 처리한 ID 다음부터 읽는다. 탈퇴로 지워진 사진은 제외한다.
+    // 같은 사진을 반복해서 읽지 않도록 마지막으로 처리한 ID 다음부터 읽는다. 지운 사진과 지운 매물의 사진은 제외한다.
     @Override
     public List<PropertyPhoto> findWithoutThumbnailAfter(final long afterPhotoId, final int limit) {
         return jdbcTemplate.query("""
                 SELECT id, property_id, storage_key, thumbnail_storage_key, content_type, size_bytes, created_at
                 FROM property_photos
                 WHERE id > ? AND thumbnail_storage_key IS NULL AND deleted_at IS NULL
+                  AND EXISTS (SELECT 1 FROM properties p
+                              WHERE p.id = property_photos.property_id AND p.deleted_at IS NULL)
                 ORDER BY id ASC
                 LIMIT ?
                 """, propertyPhotoRowMapper, afterPhotoId, limit);

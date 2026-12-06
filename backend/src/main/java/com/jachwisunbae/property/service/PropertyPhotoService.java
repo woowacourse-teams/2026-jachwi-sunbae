@@ -95,14 +95,11 @@ public class PropertyPhotoService {
             .withContentType(PhotoThumbnailGenerator.CONTENT_TYPE);
     }
 
+    // 사진 파일은 지우지 않는다(POL-PHOTO-007). 매물이나 회원이 삭제되면 90일 뒤 PhotoPurgeService가 파기한다.
     @Transactional
     public void delete(final Long memberId, final Long propertyId, final Long photoId) {
         lockOwnedProperty(memberId, propertyId);
-        PropertyPhoto photo = findPhoto(propertyId, photoId);
-        photoStorage.delete(photo.getStorageKey());
-        if (photo.hasThumbnail()) {
-            photoStorage.delete(photo.getThumbnailStorageKey());
-        }
+        findPhoto(propertyId, photoId);
         propertyPhotoRepository.deleteById(photoId);
         propertyPhotoRepository.ensureRepresentative(propertyId);
     }

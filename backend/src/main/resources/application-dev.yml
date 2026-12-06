@@ -25,6 +25,10 @@ auth:
     unlink:
       enabled: true
 
+photo:
+  purge:
+    enabled: true
+
 promotion:
   collection:
     enabled: true
