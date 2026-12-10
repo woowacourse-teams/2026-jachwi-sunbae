@@ -72,4 +72,12 @@ const compressBrotli = (source) =>
     );
   });
 
-module.exports = { createBoundaryAssets, compressBrotli };
+// 해시 js도 Nginx가 요청마다 레벨 1로 압축하지 않게 가장 높은 레벨로 미리 만든다.
+const compressGzip = (source) =>
+  new Promise((resolve, reject) => {
+    zlib.gzip(source, { level: zlib.constants.Z_BEST_COMPRESSION }, (error, compressed) =>
+      error ? reject(error) : resolve(compressed),
+    );
+  });
+
+module.exports = { createBoundaryAssets, compressBrotli, compressGzip };

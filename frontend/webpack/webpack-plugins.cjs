@@ -6,7 +6,7 @@ const path = require('node:path');
 const packageVersion = require('../package.json').version;
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
-const { createBoundaryAssets, compressBrotli } = require('./admin-boundary-assets.cjs');
+const { createBoundaryAssets, compressBrotli, compressGzip } = require('./admin-boundary-assets.cjs');
 
 // 파일만 배포 산출물에 복사한다. HTML이나 초기 JS에서 다운로드하지 않는다.
 class AdminBoundaryAssetsPlugin {
@@ -62,6 +62,33 @@ class AdminBoundaryAssetsPlugin {
   }
 }
 
+// Nginx가 그대로 골라 보내도록 해시 js와 css의 .br과 .gz를 미리 만든다. 압축이 오래 걸려 운영 빌드에서만 쓴다.
+// 파일 이름 규칙은 deploy/nginx/jachwi-sunbae.conf의 해시 자산 location과 같다.
+const HASHED_SCRIPT_OR_STYLE = /\.[0-9a-f]{12,}\.(js|css)$/;
+
+class PrecompressedAssetsPlugin {
+  apply(compiler) {
+    compiler.hooks.thisCompilation.tap('PrecompressedAssets', (compilation) => {
+      compilation.hooks.processAssets.tapPromise(
+        // 압축(minify)이 끝난 뒤의 최종 내용을 압축한다.
+        { name: 'PrecompressedAssets', stage: webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_TRANSFER },
+        async (assets) => {
+          const names = Object.keys(assets).filter((name) => HASHED_SCRIPT_OR_STYLE.test(name));
+          // 비동기 압축이라 libuv 스레드 풀에서 여러 파일을 함께 처리한다.
+          await Promise.all(
+            names.map(async (name) => {
+              const source = compilation.getAsset(name).source.buffer();
+              const [brotli, gzip] = await Promise.all([compressBrotli(source), compressGzip(source)]);
+              compilation.emitAsset(`${name}.br`, new webpack.sources.RawSource(brotli));
+              compilation.emitAsset(`${name}.gz`, new webpack.sources.RawSource(gzip));
+            }),
+          );
+        },
+      );
+    });
+  }
+}
+
 // 검색엔진이 사이트 루트에서 찾는 파일. 개발 서버는 public을 그대로 서빙하므로 빌드에만 복사한다.
 const SEO_FILES = ['robots.txt', 'sitemap.xml'];
 
@@ -85,6 +112,7 @@ class SeoFilesPlugin {
 const createPlugins = ({ isProduction, buildEnvironment }) => [
   new AdminBoundaryAssetsPlugin({ brotli: isProduction }),
   new SeoFilesPlugin(),
+  ...(isProduction ? [new PrecompressedAssetsPlugin()] : []),
   new webpack.DefinePlugin({
     __API_BASE_URL__: JSON.stringify(buildEnvironment.apiBaseUrl),
     __MAP_PROVIDER_MODE__: JSON.stringify(buildEnvironment.mapProviderMode),
@@ -109,4 +137,4 @@ const createPlugins = ({ isProduction, buildEnvironment }) => [
   }),
 ];
 
-module.exports = { createPlugins };
+module.exports = { createPlugins, PrecompressedAssetsPlugin };

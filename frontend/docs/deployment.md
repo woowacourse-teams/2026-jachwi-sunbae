@@ -35,7 +35,7 @@ Node는 `.nvmrc`의 22 버전을 사용한다. `build`는 타입 검사와 webpa
 
 Nginx는 React Router 경로에 SPA fallback을 적용한다. index, version, robots, sitemap, 경계 manifest는 재검증 캐시로 제공하고 contenthash 자산은 1년 immutable로 제공한다. source map은 Nginx에서도 차단한다.
 
-행정동·법정동 경계의 manifest, 전국/시도별 원본과 gzip, 기존 시도별 Brotli 파일을 모두 보존한다. Nginx는 `gzip_static`으로 `.geojson` 요청에 해당 `.gz`를 제공하고 MIME은 `application/geo+json`으로 설정한다. Brotli 모듈은 필수가 아니며 `.br` 협상 기능은 사용하지 않는다. CloudFront Function, S3 정적 웹 호스팅과 invalidation은 필요하지 않다.
+행정동·법정동 경계의 manifest, 전국/시도별 원본과 gzip, 기존 시도별 Brotli 파일을 모두 보존한다. Nginx는 `Accept-Encoding`에 `br`이 있고(`q=0` 제외) 빌드가 만든 `.br` 파일이 있으면 경계 `.geojson`과 contenthash `js`, `css` 요청에 그 파일을 `Content-Encoding: br`로 제공한다. 그 밖에는 `gzip_static`으로 `.gz`를 제공한다. MIME은 원래 확장자 기준(`application/geo+json`, `application/javascript`, `text/css`)이고 `Vary: Accept-Encoding`과 immutable 캐시를 유지한다. 미리 만든 파일만 고르므로 Brotli 모듈은 필요 없다. 해시 `js`, `css`의 `.br`(품질 11)과 `.gz`(레벨 9)는 운영 빌드의 `PrecompressedAssetsPlugin`이 만든다. 서버의 `/etc/nginx/conf.d/jachwi-sunbae.conf`는 Certbot이 HTTPS 설정을 더해 관리하므로 배포 때 자동으로 덮어쓰지 않는다. 저장소 설정이 바뀌면 운영자가 서버 파일에 같은 변경을 반영하고 `nginx -t` 뒤 `systemctl reload nginx`를 실행한다. CloudFront Function, S3 정적 웹 호스팅과 invalidation은 필요하지 않다.
 
 열린 탭이 이전 chunk나 manifest를 참조할 수 있어 배포 시 이전 contenthash 파일을 보존한다. 현재·이전 정상 릴리스는 자동 삭제하지 않으며 디스크 정리는 운영자가 별도로 수행한다.
 
@@ -50,7 +50,7 @@ curl -fsS https://www.jachwi-sunbae.kr/version.json
 bash frontend/deploy/verify-deployment.sh frontend/dist/index.html https://www.jachwi-sunbae.kr/index.html
 ```
 
-SPA 경로는 200이어야 하고 version의 commit이 배포 SHA와 같아야 한다. 기존 검증 도구는 번들 참조와 캐시 헤더를 확인한다. `VERIFY_BOUNDARY_BROTLI`는 켜지 않는다. 자동 배포는 localhost Nginx의 version commit을 확인하며, 실제 로그인·지도·사진 업로드·알림은 HTTPS 전환 후 별도로 확인한다.
+SPA 경로는 200이어야 하고 version의 commit이 배포 SHA와 같아야 한다. 기존 검증 도구는 번들 참조와 캐시 헤더를 확인한다. Brotli 설정이 서버에 반영된 뒤에는 `VERIFY_BOUNDARY_BROTLI=1`로 경계 파일의 `Content-Encoding: br`도 확인한다. 자동 배포는 localhost Nginx의 version commit을 확인하며, 실제 로그인·지도·사진 업로드·알림은 HTTPS 전환 후 별도로 확인한다.
 
 ## JSX 런타임은 빌드 모드에 따라 갈린다
 
