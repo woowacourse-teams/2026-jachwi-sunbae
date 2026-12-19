@@ -106,7 +106,7 @@ Certbot이 인증서를 발급한 뒤 SSL·리다이렉트 블록을 설정한�
 
 ## GitHub Actions와 Variables
 
-[Release](../../../.github/workflows/release.yml)가 `main` push에서 [Backend CI](../../../.github/workflows/backend-ci.yml), [Frontend CI](../../../.github/workflows/frontend-ci.yml), [Markdown CI](../../../.github/workflows/markdown-format.yml)를 재사용한다. PR은 `main` 대상에서 같은 검사만 실행하며 AWS 인증을 하지 않는다. 필수 검사 이름 `Build`, `Check frontend`, `Check Markdown`을 유지한다. 보호 규칙에서 새 워크플로의 실제 검사 이름을 확인한다.
+[Release](../../../.github/workflows/release.yml)가 `main` push에서 [Backend CI](../../../.github/workflows/backend-ci.yml), [Frontend CI](../../../.github/workflows/frontend-ci.yml), [Markdown CI](../../../.github/workflows/markdown-format.yml)를 재사용한다. `main`·`develop` 대상 PR에서 같은 검사를 실행하며 AWS 인증을 하지 않는다. 필수 검사 이름 `Build`, `Check frontend`, `Check Markdown`을 유지한다. 보호 규칙에서 새 워크플로의 실제 검사 이름을 확인한다.
 
 - Backend: Java 21, Gradle `clean build`로 기존 테스트와 실행 JAR 생성. 기존처럼 인수 테스트는 `testAll`로 별도 실행한다. `SOURCE_COMMIT_ID`를 build-info에 넣는다.
 - Frontend: Node 22 (`frontend/.nvmrc`), `npm ci`, lint, format, typecheck, test, production bundle. 공개 변수는 기존 webpack `build-environment.cjs` → `DefinePlugin` → `publicConfig` 경로를 그대로 사용한다.
