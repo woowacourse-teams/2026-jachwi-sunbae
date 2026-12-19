@@ -1,6 +1,6 @@
 # Backend CI
 
-[backend-ci.yml](../../../.github/workflows/backend-ci.yml)은 main 대상 PR, 수동 실행, Release의 재사용 호출에서 실행된다. main push는 Release가 같은 CI를 호출한 뒤 배포한다. develop 배포 트리거와 CodeDeploy 훅은 제거했다.
+[backend-ci.yml](../../../.github/workflows/backend-ci.yml)은 `main`·`develop` 대상 PR, 수동 실행, Release의 재사용 호출에서 실행된다. main push는 Release가 같은 CI를 호출한 뒤 배포한다. develop 배포 트리거와 CodeDeploy 훅은 제거했다.
 
 `Build` 검사 이름을 유지하며 모든 변경에서 검사한다. Java 21과 Gradle Actions 캐시를 사용하고 다음을 수행한다.
 
