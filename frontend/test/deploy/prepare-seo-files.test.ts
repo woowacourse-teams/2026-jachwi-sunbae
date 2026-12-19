@@ -30,8 +30,14 @@ it('원본 index.html에는 noindex가 없다', () => {
   expect(readFileSync(path.join(frontendDir, 'index.html'), 'utf8')).not.toMatch(/name="robots"/);
 });
 
-it('제거한 dev 배포 환경은 거절한다', () => {
-  expect(() => run('dev', createDist())).toThrow();
+it('dev는 재실행해도 noindex 태그를 한 번만 넣고 운영 사이트맵을 제거한다', () => {
+  const dist = createDist();
+  run('dev', dist);
+  run('dev', dist);
+
+  expect(readFileSync(path.join(dist, 'index.html'), 'utf8').split(noindex)).toHaveLength(2);
+  expect(readFileSync(path.join(dist, 'robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /\n');
+  expect(existsSync(path.join(dist, 'sitemap.xml'))).toBe(false);
 });
 
 it('prod는 파일을 바꾸지 않는다', () => {

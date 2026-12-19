@@ -80,11 +80,18 @@ elif name == 'curl':
                 entry.linkname = '/etc/passwd'
                 archive.addfile(entry)
 
-    def deploy(self, sha, success=True):
-        result = subprocess.run(['bash', str(APP / 'bin/deploy-release.sh'), sha], env=self.env, text=True, capture_output=True)
+    def deploy(self, sha: str, success: bool = True, *, target: str | None = None) -> subprocess.CompletedProcess[str]:
+        command = ['bash', str(APP / 'bin/deploy-release.sh'), sha]
+        if target is not None:
+            command.append(target)
+        firebase = ENV / 'firebase/service-account.json'
+        has_firebase = firebase.exists()
+        result = subprocess.run(command, env=self.env, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         self.assertEqual((ENV / 'app.env').read_text(), 'PRESERVE=existing\n')
-        self.assertEqual((ENV / 'firebase/service-account.json').read_text(), '{"preserve":true}')
+        self.assertEqual(firebase.exists(), has_firebase)
+        if has_firebase:
+            self.assertEqual(firebase.read_text(), '{"preserve":true}')
         return result
 
     def assert_current(self, sha):
@@ -99,6 +106,26 @@ elif name == 'curl':
         self.deploy(FIRST)
         self.assertEqual((MOCK / 'calls').read_text().count('aws '), calls)
         self.assertEqual((APP / 'current/app.jar').stat().st_mode & 0o777, 0o640)
+
+    def test_dev_deploy_uses_dev_bucket_and_host_without_firebase(self) -> None:
+        (ENV / 'deployment-environment').write_text('dev\n')
+        (ENV / 'firebase/service-account.json').unlink()
+        self.env['S3_BUCKET'] = 'jachwi-sunbae-prod-370478231524'
+
+        self.deploy(FIRST, target='dev')
+
+        self.assert_current(FIRST)
+        calls = (MOCK / 'calls').read_text()
+        self.assertIn(f's3://jachwi-sunbae-dev-370478231524/deploy/{FIRST}/backend.jar', calls)
+        self.assertIn('http://dev.jachwi-sunbae.kr/version.json', calls)
+        self.assertNotIn('jachwi-sunbae-prod-', calls)
+
+    def test_mismatched_environment_is_rejected_before_deployment(self) -> None:
+        self.deploy(FIRST, success=False, target='dev')
+        (ENV / 'deployment-environment').write_text('dev\n')
+        self.deploy(FIRST, success=False)
+        self.assertEqual((MOCK / 'calls').read_text(), '')
+        self.assertFalse((APP / 'current').is_symlink())
 
     def test_two_releases_preserve_old_hashed_assets(self):
         self.deploy(FIRST)

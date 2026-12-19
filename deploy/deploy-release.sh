@@ -2,18 +2,37 @@
 set -Eeuo pipefail
 umask 022
 [[ ${EUID} -eq 0 ]] || { echo 'sudo로 실행해야 한다.' >&2; exit 1; }
-[[ $# -eq 1 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo '40자리 commit SHA 하나가 필요하다.' >&2; exit 1; }
+[[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo '40자리 commit SHA와 선택적인 배포 환경이 필요하다.' >&2; exit 1; }
 SHA=$1
+TARGET=${2:-prod}
+TARGET_FILE=/etc/jachwi-sunbae/deployment-environment
+INSTALLED_TARGET=prod
+if [[ -e $TARGET_FILE ]]; then
+    INSTALLED_TARGET=$(< "$TARGET_FILE")
+fi
+[[ $TARGET == "$INSTALLED_TARGET" ]] || { echo '설치된 배포 환경과 대상이 다르다.' >&2; exit 1; }
+case "$TARGET" in
+    prod)
+        S3_BUCKET=${S3_BUCKET:-jachwi-sunbae-prod-370478231524}
+        WEB_HOST=www.jachwi-sunbae.kr
+        ;;
+    dev)
+        S3_BUCKET=jachwi-sunbae-dev-370478231524
+        WEB_HOST=dev.jachwi-sunbae.kr
+        ;;
+    *) echo '배포 환경은 prod 또는 dev여야 한다.' >&2; exit 1 ;;
+esac
 APP=/opt/jachwi-sunbae
 RELEASE=${APP}/releases/${SHA}
-S3_BUCKET=${S3_BUCKET:-jachwi-sunbae-prod-370478231524}
 AWS_REGION=${AWS_REGION:-ap-northeast-2}
 export AWS_REGION AWS_DEFAULT_REGION=${AWS_REGION}
 export AWS_PAGER='' AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=3
 exec 9>/run/lock/jachwi-sunbae-deploy.lock
 flock -n 9 || { echo '다른 배포가 진행 중이다.' >&2; exit 1; }
 [[ -s /etc/jachwi-sunbae/app.env ]] || { echo 'app.env가 없다.' >&2; exit 1; }
-[[ -s /etc/jachwi-sunbae/firebase/service-account.json ]] || { echo 'Firebase 인증 파일이 없다.' >&2; exit 1; }
+if [[ $TARGET == prod ]]; then
+    [[ -s /etc/jachwi-sunbae/firebase/service-account.json ]] || { echo 'Firebase 인증 파일이 없다.' >&2; exit 1; }
+fi
 [[ -L /var/www/jachwi-sunbae/current && $(readlink /var/www/jachwi-sunbae/current) == "${APP}/current/frontend" ]] || {
     echo 'bootstrap의 정적 파일 링크가 필요하다.' >&2; exit 1;
 }
@@ -113,11 +132,11 @@ switch_release "${RELEASE}"
 systemctl reset-failed jachwi-sunbae
 systemctl restart jachwi-sunbae
 timeout --kill-after=10s 300s "${APP}/bin/validate.sh"
-# DNS·인증서 없이도 Nginx의 www 가상 호스트와 실제 배포 파일을 검증한다.
+# DNS·인증서 없이도 대상 Nginx 가상 호스트와 실제 배포 파일을 검증한다.
 # Certbot의 HTTP→HTTPS 리다이렉트도 로컬 443으로 따라간다.
 WEB_VERSION=$(curl -fsSL --max-time 15 --noproxy '*' \
-    --resolve www.jachwi-sunbae.kr:80:127.0.0.1 --resolve www.jachwi-sunbae.kr:443:127.0.0.1 \
-    http://www.jachwi-sunbae.kr/version.json)
+    --resolve "$WEB_HOST:80:127.0.0.1" --resolve "$WEB_HOST:443:127.0.0.1" \
+    "http://$WEB_HOST/version.json")
 jq -e --arg sha "${SHA}" '.commit == $sha' <<< "${WEB_VERSION}" >/dev/null
 touch "${RELEASE}/.healthy"
 echo "배포 성공: ${SHA}"

@@ -2,6 +2,8 @@
 
 main push에서 GitHub Actions가 Node 22로 검사·빌드하고 `frontend.tar.gz`를 S3의 `deploy/{sha}/`에 올린다. SSM 배포 스크립트가 단일 EC2의 Nginx root `/var/www/jachwi-sunbae/current`에 연결한다. AWS 구성, GitHub Variables, OIDC 권한, DNS·Certbot 순서는 [운영 배포 문서](../../backend/docs/operations/deployment.md)를 따른다.
 
+`develop` 대상 PR에서 프론트 번들을 빌드할 때 dev API 주소를 사용한다. 개발 배포가 활성화되면 같은 빌드 설정을 사용하고, 패키징 단계에서 `noindex, nofollow`를 적용해 운영 주소가 담긴 사이트맵을 제외한다. dev 공개 변수와 첫 배포 절차는 [개발 환경 배포](../../backend/docs/operations/development-deployment.md)를 따른다.
+
 ## 빌드와 공개 설정
 
 ```bash

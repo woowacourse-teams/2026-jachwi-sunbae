@@ -2,6 +2,7 @@
 # release-test.sh가 띄운 폐기용 AL2023 컨테이너 전용. 패키지 설치·systemd만 모의 처리한다.
 set -euo pipefail
 [[ ${JACHWI_BOOTSTRAP_TEST:-} == container && ${EUID} -eq 0 ]] || exit 1
+TARGET=${1:-prod}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin" /etc/jachwi-sunbae/firebase /etc/nginx/conf.d
@@ -23,8 +24,24 @@ echo aarch64
 MOCK
 chmod +x "$WORK/bin/"*
 export PATH="$WORK/bin:$PATH"
-bash /repo/deploy/bootstrap.sh
+bash /repo/deploy/bootstrap.sh "$@"
 [[ $(cat /etc/jachwi-sunbae/app.env) == KEEP=existing ]]
+[[ $(cat /etc/jachwi-sunbae/deployment-environment) == "$TARGET" ]]
+grep -Fq -- "--spring.profiles.active=$TARGET " /etc/systemd/system/jachwi-sunbae.service
+if [[ $TARGET == dev ]]; then
+    grep -Fq 'server_name dev.jachwi-sunbae.kr;' /etc/nginx/conf.d/jachwi-sunbae.conf
+    grep -Fq 'server_name dev-api.jachwi-sunbae.kr;' /etc/nginx/conf.d/jachwi-sunbae.conf
+    OTHER=prod
+else
+    grep -Fq 'server_name www.jachwi-sunbae.kr;' /etc/nginx/conf.d/jachwi-sunbae.conf
+    grep -Fq 'server_name api.jachwi-sunbae.kr;' /etc/nginx/conf.d/jachwi-sunbae.conf
+    OTHER=dev
+fi
+if bash /repo/deploy/bootstrap.sh "$OTHER"; then
+    echo '다른 환경의 bootstrap이 성공했다.' >&2
+    exit 1
+fi
+[[ $(cat /etc/jachwi-sunbae/deployment-environment) == "$TARGET" ]]
 [[ $(stat -c %a /etc/jachwi-sunbae/app.env) == 600 ]]
 [[ $(cat /etc/jachwi-sunbae/firebase/service-account.json) == '{"keep":true}' ]]
 [[ $(readlink /var/www/jachwi-sunbae/current) == /opt/jachwi-sunbae/current/frontend ]]
@@ -36,7 +53,7 @@ cp /etc/nginx/conf.d/jachwi-sunbae.conf "$WORK/nginx.conf"
 rmdir /opt/jachwi-sunbae/current
 mkdir -p /opt/jachwi-sunbae/releases/existing/frontend
 ln -s /opt/jachwi-sunbae/releases/existing /opt/jachwi-sunbae/current
-bash /repo/deploy/bootstrap.sh
+bash /repo/deploy/bootstrap.sh "$@"
 cmp /etc/nginx/conf.d/jachwi-sunbae.conf "$WORK/nginx.conf"
 [[ $(readlink /opt/jachwi-sunbae/current) == /opt/jachwi-sunbae/releases/existing ]]
 [[ $(cat /etc/jachwi-sunbae/app.env) == KEEP=existing ]]

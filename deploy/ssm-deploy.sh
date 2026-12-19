@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # GitHub runner에서 실행한다. EC2의 다운로드는 인스턴스 역할을 사용한다.
 set -euo pipefail
-[[ $# -eq 1 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo '40자리 commit SHA가 필요하다.' >&2; exit 1; }
+[[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo '40자리 commit SHA와 선택적인 배포 환경이 필요하다.' >&2; exit 1; }
+COMMAND="sudo /opt/jachwi-sunbae/bin/deploy-release.sh $1"
+case "${2:-prod}" in
+    prod) ;;
+    dev) COMMAND+=" dev" ;;
+    *) echo '배포 환경은 prod 또는 dev여야 한다.' >&2; exit 1 ;;
+esac
 : "${EC2_INSTANCE_ID:?EC2_INSTANCE_ID가 필요하다.}"
 : "${AWS_REGION:?AWS_REGION이 필요하다.}"
 export AWS_PAGER=''
-PARAMETERS=$(jq -cn --arg command "sudo /opt/jachwi-sunbae/bin/deploy-release.sh $1" \
+PARAMETERS=$(jq -cn --arg command "$COMMAND" \
     '{commands:[$command],executionTimeout:["1500"]}')
 COMMAND_ID=$(aws ssm send-command --region "$AWS_REGION" --instance-ids "$EC2_INSTANCE_ID" \
     --document-name AWS-RunShellScript --timeout-seconds 120 \
