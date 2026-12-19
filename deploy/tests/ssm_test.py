@@ -1,4 +1,6 @@
 """AWS CLI만 모의 처리해 SSM 최종 상태와 전송 명령을 검증한다."""
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path

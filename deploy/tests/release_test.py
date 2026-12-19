@@ -1,4 +1,6 @@
 """실제 파일 전환 + 모의 AWS/systemd/HTTP로 배포 실패 시 복구 동작을 검증한다."""
+from __future__ import annotations
+
 import io
 import json
 import os
