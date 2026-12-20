@@ -1,0 +1,76 @@
+name: Release development
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-develop
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    if: vars.DEV_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    if: vars.DEV_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/frontend-ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    with:
+      development: true
+  markdown:
+    if: vars.DEV_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/markdown-format.yml
+  deploy:
+    name: Deploy development
+    needs: [backend, frontend, markdown]
+    if: github.ref == 'refs/heads/develop' && vars.DEV_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-northeast-2
+      AWS_ROLE_ARN: ${{ vars.DEV_AWS_ROLE_ARN }}
+      EC2_INSTANCE_ID: ${{ vars.DEV_EC2_INSTANCE_ID }}
+      S3_BUCKET: ${{ vars.DEV_S3_BUCKET }}
+      SOURCE_COMMIT_ID: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate development deployment target
+        run: |
+          if [[ "$AWS_ROLE_ARN" != arn:aws:iam::370478231524:role/jachwi-sunbae-dev-github-deploy-role \
+            || "$EC2_INSTANCE_ID" != i-03f524fad758784fd \
+            || "$S3_BUCKET" != jachwi-sunbae-dev-370478231524 ]]; then
+            echo '::error::DEV_AWS_ROLE_ARN, DEV_EC2_INSTANCE_ID, DEV_S3_BUCKET을 확인한다.'
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: backend
+          path: artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: frontend
+          path: artifacts
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: "370478231524"
+          role-session-name: github-dev-deploy-${{ github.run_id }}
+      - name: Upload release artifacts
+        run: |
+          aws s3 cp artifacts/backend.jar "s3://${S3_BUCKET}/deploy/${SOURCE_COMMIT_ID}/backend.jar" --only-show-errors
+          aws s3 cp artifacts/frontend.tar.gz "s3://${S3_BUCKET}/deploy/${SOURCE_COMMIT_ID}/frontend.tar.gz" --only-show-errors
+      - name: Deploy through SSM and wait for the result
+        run: bash deploy/ssm-deploy.sh "$SOURCE_COMMIT_ID" dev

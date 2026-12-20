@@ -1,4 +1,6 @@
 """AWS CLI만 모의 처리해 SSM 최종 상태와 전송 명령을 검증한다."""
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path
@@ -8,7 +10,7 @@ import unittest
 
 
 class SsmTest(unittest.TestCase):
-    def run_status(self, status, success):
+    def run_status(self, status: str, success: bool, *, target: str | None = None) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'aws').write_text('''#!/usr/bin/python3
@@ -36,16 +38,22 @@ else:
                 (root / name).chmod(0o755)
             env = dict(os.environ, PATH=directory + ':' + os.environ['PATH'], MOCK_SSM=directory,
                        MOCK_STATUS=status, EC2_INSTANCE_ID='i-test', AWS_REGION='ap-northeast-2')
-            result = subprocess.run(['bash', '/repo/deploy/ssm-deploy.sh', '1' * 40], env=env, capture_output=True, text=True)
+            command = ['bash', '/repo/deploy/ssm-deploy.sh', '1' * 40]
+            if target is not None:
+                command.append(target)
+            result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
             self.assertEqual(json.loads((root / 'parameters').read_text()), {
-                'commands': ['sudo /opt/jachwi-sunbae/bin/deploy-release.sh ' + '1' * 40],
+                'commands': ['sudo /opt/jachwi-sunbae/bin/deploy-release.sh ' + '1' * 40 + (' dev' if target == 'dev' else '')],
                 'executionTimeout': ['1500'],
             })
             return result
 
     def test_eventual_consistency_then_success(self):
         self.assertIn('remote-output', self.run_status('Success', True).stdout)
+
+    def test_development_target_is_sent_to_the_instance(self) -> None:
+        self.assertIn('remote-output', self.run_status('Success', True, target='dev').stdout)
 
     def test_failed_timedout_and_cancelled_are_failures(self):
         for status in ('Failed', 'TimedOut', 'Cancelled'):

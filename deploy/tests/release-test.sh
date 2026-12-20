@@ -9,5 +9,7 @@ docker run --rm --network none -v "${ROOT}:/repo:ro" jachwi-deployment-test \
     python3 /repo/deploy/tests/nginx_test.py
 docker run --rm --network none -e JACHWI_BOOTSTRAP_TEST=container -v "${ROOT}:/repo:ro" jachwi-deployment-test \
     bash /repo/deploy/tests/bootstrap-test.sh
+docker run --rm --network none -e JACHWI_BOOTSTRAP_TEST=container -v "${ROOT}:/repo:ro" jachwi-deployment-test \
+    bash /repo/deploy/tests/bootstrap-test.sh dev
 docker run --rm --network none -v "${ROOT}:/repo:ro" jachwi-deployment-test \
     python3 /repo/deploy/tests/ssm_test.py
