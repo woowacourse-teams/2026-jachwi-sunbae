@@ -7,6 +7,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.83초 | 3.60초~4.93초 | 1135KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.27초 | 2.97초~4.11초 | 1135KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.97초 | 2.70초~4.12초 | 1135KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.13초 | 2.95초~3.39초 | 1135KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
@@ -15,6 +16,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.55초 | 3.21초~3.86초 | 9KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.18초 | 2.90초~3.29초 | 9KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 3.07초 | 2.45초~3.23초 | 9KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 2.42초 | 2.08초~2.49초 | 9KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
@@ -23,6 +25,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.98초 | 0.97초~0.99초 | 1475KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.98초 | 0.97초~0.99초 | 1475KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.97초 | 0.97초~1.00초 | 1414KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.97초 | 0.96초~0.98초 | 1475KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
@@ -31,6 +34,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 4.72초 | 4.71초~4.77초 | 1475KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 4.63초 | 4.58초~4.75초 | 1475KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 4.63초 | 4.58초~4.71초 | 1475KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 4.65초 | 4.60초~4.66초 | 1475KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
@@ -39,6 +43,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 1.68초 | 1.66초~1.70초 | 1503KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 1.62초 | 1.61초~1.66초 | 1503KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 1.63초 | 1.60초~1.67초 | 1503KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 1.58초 | 1.56초~1.60초 | 1503KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
@@ -47,6 +52,7 @@
 
 | 날짜(UTC) | 커밋 | 웹뷰 | 시나리오 | 성공 | 중앙값 | 범위 | 받은 바이트 | 표시 | 실행 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 19:14 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.64초 | 0.63초~0.64초 | 1475KB | 재실행 | [50666276293-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/50666276293/attempts/1) |
 | 2026-12-14 05:34 | `3a87a23f` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.64초 | 0.63초~0.64초 | 1475KB | - | [49218889797-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/49218889797/attempts/1) |
 | 2026-12-06 22:28 | `747c0106` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.63초 | 0.63초~0.65초 | 1475KB | - | [47708138632-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/47708138632/attempts/1) |
 | 2026-11-29 22:13 | `be8d5443` | com.google.android.webview, 124.0.6367.219 | v1 | 5/5 | 0.63초 | 0.62초~0.64초 | 1475KB | - | [46315026777-1](https://github.com/woowacourse-teams/2026-jachwi-sunbae/actions/runs/46315026777/attempts/1) |
