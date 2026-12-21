@@ -120,3 +120,32 @@ it('Client ID가 없거나 SDK를 이미 받았으면 미리 받지 않는다', 
   preloadNaverSdk('test');
   expect(preloads()).toHaveLength(0);
 });
+
+it('인증 실패 뒤 기본 지도는 거절하지만 이미 받은 로드뷰는 현재 성공을 재사용한다', async () => {
+  const { naverEngine, loadNaverPanorama, isNaverSdkAvailable } = await isolatedModule();
+  const loading = loadNaverPanorama('test');
+  mockSdk();
+  Object.assign(window.naver?.maps ?? {}, { Panorama: class {} });
+  window.jachwiNaverSdkReady?.();
+  await loading;
+  expect(isNaverSdkAvailable()).toBe(true);
+  window.navermap_authFailure?.();
+  expect(isNaverSdkAvailable()).toBe(false);
+  await expect(naverEngine('test').load()).rejects.toThrow('인증에 실패');
+  // 결함 재현. 캐시 무효화 후에는 로드뷰도 같은 오류를 반환해야 한다.
+  await expect(loadNaverPanorama('test')).resolves.toBeUndefined();
+});
+
+it('기본 SDK 전송 실패는 대기자 모두에게 전달하고 다음 호출에서 다시 받는다', async () => {
+  const { naverEngine } = await isolatedModule();
+  const engine = naverEngine('test');
+  const pending = Promise.allSettled([engine.load(), engine.load()]);
+  expect(scripts()).toHaveLength(1);
+  scripts()[0].dispatchEvent(new Event('error'));
+  expect((await pending).map((result) => result.status)).toEqual(['rejected', 'rejected']);
+  expect(scripts()).toHaveLength(0);
+  const retry = engine.load();
+  mockSdk();
+  window.jachwiNaverSdkReady?.();
+  await retry;
+});

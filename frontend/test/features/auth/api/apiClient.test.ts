@@ -564,3 +564,34 @@ describe('로그아웃', () => {
     expect(queryClient.getQueryData(propertyQueryKeys.detail(10))).toEqual({ name: '계정 회원 매물' });
   });
 });
+
+it.each(['login', 'refresh'])('동시에 시작한 보호 요청 둘은 %s 한 번을 공유한다', async (path) => {
+  if (path === 'refresh') setAuthentication({ accessToken: 'old', tokenType: 'Bearer', expiresIn: -1, memberId: 1 });
+  const issued = vi.fn(() =>
+    success({ accessToken: 'new', tokenType: 'Bearer', expiresIn: 900, member: { memberId: 1 } }),
+  );
+  server.use(
+    http.post(`${config.apiBaseUrl}/api/auth/${path}`, () => issued()),
+    http.get(`${config.apiBaseUrl}/api/example`, ({ request }) => success(request.headers.get('Authorization'))),
+  );
+  const read = () => apiRequest({ config, path: '/api/example', parseData: (value) => value });
+  expect(await Promise.all([read(), read()])).toEqual(['Bearer new', 'Bearer new']);
+  expect(issued).toHaveBeenCalledTimes(1);
+});
+
+it.each([1, 2])('본문을 읽으며 회원 1에서 %i로 바뀌면 현재는 이전 데이터가 파서에 도달한다', async (memberId) => {
+  setAuthentication({ accessToken: 'old', tokenType: 'Bearer', expiresIn: 900, memberId: 1 });
+  const response = Response.json({ code: 'SUCCESS', message: 'ok', data: 'first' });
+  const read = response.text.bind(response);
+  vi.spyOn(response, 'text').mockImplementation(async () => {
+    const body = await read();
+    setAuthentication({ accessToken: 'new', tokenType: 'Bearer', expiresIn: 900, memberId });
+    return body;
+  });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+  const parseData = vi.fn((value: unknown) => value);
+  // 회원이 달라지는 경우는 결함 재현이다. 수정할 때 authentication-ended와 파서 미호출로 바꾼다.
+  await expect(apiRequest({ config, path: '/api/example', parseData })).resolves.toBe('first');
+  expect(parseData).toHaveBeenCalledWith('first');
+  expect(getAuthenticationSnapshot().session?.memberId).toBe(memberId);
+});
