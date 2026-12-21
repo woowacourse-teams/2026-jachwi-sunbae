@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  apiBlobRequest,
   ApiError,
   apiRequest,
   getApiErrorTrackingContext,
@@ -579,19 +580,49 @@ it.each(['login', 'refresh'])('동시에 시작한 보호 요청 둘은 %s 한 �
   expect(issued).toHaveBeenCalledTimes(1);
 });
 
-it.each([1, 2])('본문을 읽으며 회원 1에서 %i로 바뀌면 현재는 이전 데이터가 파서에 도달한다', async (memberId) => {
+it.each([1, 2, null])('본문을 읽은 뒤에도 같은 회원인 경우만 파싱한다 (%s)', async (memberId) => {
   setAuthentication({ accessToken: 'old', tokenType: 'Bearer', expiresIn: 900, memberId: 1 });
   const response = Response.json({ code: 'SUCCESS', message: 'ok', data: 'first' });
   const read = response.text.bind(response);
   vi.spyOn(response, 'text').mockImplementation(async () => {
     const body = await read();
-    setAuthentication({ accessToken: 'new', tokenType: 'Bearer', expiresIn: 900, memberId });
+    if (memberId === null) clearAuthentication(null);
+    else setAuthentication({ accessToken: 'new', tokenType: 'Bearer', expiresIn: 900, memberId });
     return body;
   });
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
   const parseData = vi.fn((value: unknown) => value);
-  // 회원이 달라지는 경우는 결함 재현이다. 수정할 때 authentication-ended와 파서 미호출로 바꾼다.
-  await expect(apiRequest({ config, path: '/api/example', parseData })).resolves.toBe('first');
-  expect(parseData).toHaveBeenCalledWith('first');
-  expect(getAuthenticationSnapshot().session?.memberId).toBe(memberId);
+  const request = apiRequest({ config, path: '/api/example', parseData });
+  if (memberId === 1) {
+    await expect(request).resolves.toBe('first');
+    expect(parseData).toHaveBeenCalledWith('first');
+  } else {
+    await expect(request).rejects.toMatchObject({ kind: 'authentication-ended' });
+    expect(parseData).not.toHaveBeenCalled();
+  }
+});
+
+it('사진 본문을 기다리는 동안 로그아웃하면 이전 사진을 반환하지 않는다', async () => {
+  setAuthentication({ accessToken: 'old', tokenType: 'Bearer', expiresIn: 900, memberId: 1 });
+  const response = new Response('image', { headers: { 'Content-Type': 'image/jpeg' } });
+  vi.spyOn(response, 'blob').mockImplementation(async () => {
+    clearAuthentication(null);
+    return new Blob(['image']);
+  });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+  await expect(apiBlobRequest({ config, path: '/photo' })).rejects.toMatchObject({ kind: 'authentication-ended' });
+});
+
+it('보호 요청의 오류 본문을 읽으며 로그아웃하면 이전 회원의 오류도 폐기한다', async () => {
+  setAuthentication({ accessToken: 'old', tokenType: 'Bearer', expiresIn: 900, memberId: 1 });
+  const response = Response.json({ code: 'INVALID_REQUEST', message: 'invalid' }, { status: 400 });
+  const json = response.json.bind(response);
+  vi.spyOn(response, 'json').mockImplementation(async () => {
+    clearAuthentication(null);
+    return json();
+  });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+  await expect(apiRequest({ config, path: '/api/example', parseData: vi.fn() })).rejects.toMatchObject({
+    kind: 'authentication-ended',
+  });
 });

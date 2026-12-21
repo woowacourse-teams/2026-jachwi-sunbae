@@ -121,7 +121,7 @@ it('Client ID가 없거나 SDK를 이미 받았으면 미리 받지 않는다', 
   expect(preloads()).toHaveLength(0);
 });
 
-it('인증 실패 뒤 기본 지도는 거절하지만 이미 받은 로드뷰는 현재 성공을 재사용한다', async () => {
+it('인증 실패 뒤 기본 지도와 이미 받은 로드뷰를 모두 거절한다', async () => {
   const { naverEngine, loadNaverPanorama, isNaverSdkAvailable } = await isolatedModule();
   const loading = loadNaverPanorama('test');
   mockSdk();
@@ -132,8 +132,7 @@ it('인증 실패 뒤 기본 지도는 거절하지만 이미 받은 로드뷰�
   window.navermap_authFailure?.();
   expect(isNaverSdkAvailable()).toBe(false);
   await expect(naverEngine('test').load()).rejects.toThrow('인증에 실패');
-  // 결함 재현. 캐시 무효화 후에는 로드뷰도 같은 오류를 반환해야 한다.
-  await expect(loadNaverPanorama('test')).resolves.toBeUndefined();
+  await expect(loadNaverPanorama('test')).rejects.toThrow('인증에 실패');
 });
 
 it('기본 SDK 전송 실패는 대기자 모두에게 전달하고 다음 호출에서 다시 받는다', async () => {
@@ -148,4 +147,21 @@ it('기본 SDK 전송 실패는 대기자 모두에게 전달하고 다음 호�
   mockSdk();
   window.jachwiNaverSdkReady?.();
   await retry;
+});
+
+it.each(['before', 'after'])('로드뷰 load 전후의 인증 실패가 성공으로 바뀌지 않는다 (%s)', async (timing) => {
+  const { loadNaverPanorama } = await isolatedModule();
+  const loading = loadNaverPanorama('test');
+  mockSdk();
+  window.jachwiNaverSdkReady?.();
+  await Promise.resolve();
+  const script = document.querySelector('script[src$="maps-panorama.js"]');
+  expect(script).not.toBeNull();
+  if (timing === 'before') window.navermap_authFailure?.();
+  Object.assign(window.naver?.maps ?? {}, { Panorama: class {} });
+  script?.dispatchEvent(new Event('load'));
+  if (timing === 'after') window.navermap_authFailure?.();
+  script?.remove();
+  await expect(loading).rejects.toThrow('인증에 실패');
+  await expect(loadNaverPanorama('test')).rejects.toThrow('인증에 실패');
 });

@@ -11,16 +11,20 @@ vi.mock('@/features/property/api/usePropertyMutations', () => ({
 it.each(['saved', 'rejected', 'callback-error'])(
   '빠른 등록의 저장과 후속 처리 결과를 구분해 관찰한다 (%s)',
   async (scenario) => {
+    mutateAsync.mockClear();
     const location = { latitude: 37, longitude: 127, address: '주소', roadAddress: '도로명', jibunAddress: null };
     if (scenario === 'rejected') mutateAsync.mockRejectedValueOnce(new Error('save'));
     else mutateAsync.mockResolvedValueOnce({ propertyId: 7 });
     const onCreated = vi.fn(() => {
       if (scenario === 'callback-error') throw new Error('view');
     });
+    const onDisplayError = vi.fn();
     const onError = vi.fn();
-    const { result } = renderHook(() => useQuickCreateProperty({ onCreated, onError }));
-    result.current.create(location);
-    await vi.waitFor(() => expect(scenario === 'saved' ? onCreated : onError).toHaveBeenCalled());
+    const { result } = renderHook(() => useQuickCreateProperty({ onCreated, onError, onDisplayError }));
+    const save = result.current.create(location);
+    void result.current.create(location);
+    await save;
+    await vi.waitFor(() => expect(scenario === 'rejected' ? onError : onCreated).toHaveBeenCalled());
     expect(mutateAsync).toHaveBeenLastCalledWith(
       expect.objectContaining({
         address: '도로명',
@@ -32,7 +36,14 @@ it.each(['saved', 'rejected', 'callback-error'])(
     );
     if (scenario === 'rejected') expect(onCreated).not.toHaveBeenCalled();
     else expect(onCreated).toHaveBeenCalledWith(7, location);
-    // 현재는 후속 처리 예외도 저장 실패로 알린다. 분리 후에는 rejected만 1회다.
-    expect(onError).toHaveBeenCalledTimes(scenario === 'saved' ? 0 : 1);
+    expect(onError).toHaveBeenCalledTimes(scenario === 'rejected' ? 1 : 0);
+    if (scenario === 'callback-error') expect(onDisplayError).toHaveBeenCalledWith(7);
+    else expect(onDisplayError).not.toHaveBeenCalled();
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    if (scenario === 'rejected') {
+      mutateAsync.mockResolvedValueOnce({ propertyId: 8 });
+      result.current.create(location);
+      await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(8, location));
+    }
   },
 );
