@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PropertyHeroPhoto from '@/pages/property-detail/ui/property-hero-photo/PropertyHeroPhoto';
 import PropertyRoadview from '@/pages/property-detail/ui/property-roadview/PropertyRoadview';
 import useRoadviewSight from '@/features/map/hooks/useRoadviewSight';
+import { NAVER_AUTH_FAILURE_EVENT } from '@/features/map/lib/naverMapEngine';
 import type { RoadviewView } from '@/features/map/lib/naverRoadview';
 import type { RoadviewResult } from '@/features/map/lib/roadview';
 import { roadviewSightStore } from '@/features/map/lib/roadviewSightStore';
@@ -26,11 +27,13 @@ const sdk = vi.hoisted(() => ({
         onView?: (view: RoadviewView) => void,
       ) => { dispose: () => void; resetView: () => void }
     >(),
+  authFailed: false,
   resetView: vi.fn(),
 }));
 vi.mock('@/features/map/lib/naverMapEngine', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/map/lib/naverMapEngine')>()),
   loadNaverPanorama: sdk.loadNaverPanorama,
+  hasNaverAuthFailed: () => sdk.authFailed,
 }));
 vi.mock('@/features/map/lib/naverRoadview', () => ({ mountNaverRoadview: sdk.mountNaverRoadview }));
 
@@ -76,6 +79,7 @@ const walked: RoadviewView = {
   isAnchor: false,
 };
 beforeEach(() => {
+  sdk.authFailed = false;
   observed.callback = null;
   vi.stubGlobal(
     'IntersectionObserver',
@@ -326,4 +330,33 @@ it('사진이 있는 매물에서 로드뷰가 없는 자리면 대표 사진을
   act(() => report({ status: 'none' }));
   expect(layer()).toBeNull();
   expect(screen.getByRole('button', { name: '삼성동 원룸 대표 사진 크게 보기' })).toBeInTheDocument();
+});
+
+it('뒤늦은 인증 실패는 표시 중인 로드뷰와 성공 캐시를 지우고 다시 붙어도 보여주지 않는다', async () => {
+  const client = new QueryClient();
+  const show = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <PublicConfigProvider config={naverConfig}>
+          <PropertyRoadview latitude={37.5} longitude={127} />
+        </PublicConfigProvider>
+      </QueryClientProvider>,
+    );
+  const first = show();
+  reveal();
+  await waitFor(() => expect(sdk.mountNaverRoadview).toHaveBeenCalled());
+  act(() => report(ready));
+  expect(layer()).toHaveAttribute('data-ready', 'true');
+  const key = ['naver-panorama-sdk', 'key'];
+  expect(client.getQueryData(key)).toBe(true);
+  act(() => {
+    sdk.authFailed = true;
+    window.dispatchEvent(new Event(NAVER_AUTH_FAILURE_EVENT));
+  });
+  expect(layer()).toBeNull();
+  expect(client.getQueryData(key)).toBeUndefined();
+  first.unmount();
+  show();
+  expect(layer()).toBeNull();
+  expect(sdk.mountNaverRoadview).toHaveBeenCalledTimes(1);
 });

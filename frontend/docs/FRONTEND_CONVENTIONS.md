@@ -226,6 +226,8 @@ const DesignHomePage = () => (useIsDesktop() ? <HomeDesktopPage /> : <HomeMobile
 
 ## 9. 검사 명령어
 
+의존 방향과 비동기 처리 변경은 [구조 리뷰의 경계도와 테스트 기준](structure-review.md)을 확인합니다.
+
 ```bash
 npm run lint
 npm run format:check

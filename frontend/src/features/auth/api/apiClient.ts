@@ -471,8 +471,9 @@ const getOrStartAuthentication = (config: PublicConfig): Promise<string> => {
   return session === null ? authenticate(config) : refreshAuthentication(config);
 };
 
-const executeRequest = async (options: ExecuteRequestOptions): Promise<Response> => {
-  if (!options.requiresAuthentication) return sendRequest(options, null);
+const executeRequest = async (options: ExecuteRequestOptions) => {
+  if (!options.requiresAuthentication)
+    return { response: await sendRequest(options, null), assertCurrent: () => undefined };
 
   const assertMember = () => {
     if (
@@ -501,8 +502,10 @@ const executeRequest = async (options: ExecuteRequestOptions): Promise<Response>
     throw error;
   }
   throwIfAuthenticationEnded();
-  if (response.status !== 401) return response;
-  if (await isNonSessionUnauthorized(response, options.nonSessionUnauthorizedCodes)) return response;
+  if (response.status !== 401) return { response, assertCurrent: throwIfAuthenticationEnded };
+  const businessError = await isNonSessionUnauthorized(response, options.nonSessionUnauthorizedCodes);
+  throwIfAuthenticationEnded();
+  if (businessError) return { response, assertCurrent: throwIfAuthenticationEnded };
 
   // Access Token이 만료됐다. 다른 요청이 이미 새 토큰을 받았으면 그 토큰으로, 아니면 갱신해서 한 번만 다시 보낸다.
   const currentToken = getAccessToken();
@@ -512,8 +515,18 @@ const executeRequest = async (options: ExecuteRequestOptions): Promise<Response>
 
   const retried = await sendRequest(options, retryToken);
   throwIfAuthenticationEnded();
-  if (retried.status === 401) clearAuthentication('unauthorized');
-  return retried;
+  if (retried.status === 401) {
+    clearAuthentication('unauthorized');
+    // 이 요청이 직접 인증을 끝냈으므로 서버의 종료 사유는 보존한다.
+    const ended = getAuthenticationSnapshot();
+    return {
+      response: retried,
+      assertCurrent: () => {
+        if (getAuthenticationSnapshot() !== ended) throw new ApiError({ kind: 'authentication-ended' });
+      },
+    };
+  }
+  return { response: retried, assertCurrent: throwIfAuthenticationEnded };
 };
 
 const throwResponseError = async (response: Response): Promise<never> => {
@@ -569,7 +582,7 @@ const apiRequestInternal = async <T>({
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await executeRequest({
+  const { response, assertCurrent } = await executeRequest({
     config,
     path,
     method,
@@ -582,6 +595,7 @@ const apiRequestInternal = async <T>({
     expectedMemberId,
   });
 
+  assertCurrent();
   if (response.status === 204 && response.ok) {
     try {
       return parseData(undefined);
@@ -595,10 +609,15 @@ const apiRequestInternal = async <T>({
   }
 
   if (!response.ok) {
-    return throwResponseError(response);
+    return throwResponseError(response).finally(assertCurrent);
   }
 
-  const payload = await readJson(response);
+  let payload: unknown;
+  try {
+    payload = await readJson(response);
+  } finally {
+    assertCurrent();
+  }
 
   if (payload === undefined) {
     try {
@@ -657,7 +676,7 @@ const apiBlobRequestInternal = async ({
 }): Promise<Blob> => {
   const headers = new Headers({ Accept: acceptedContentTypes.join(', ') });
   if (body !== undefined) headers.set('Content-Type', 'application/json');
-  const response = await executeRequest({
+  const { response, assertCurrent } = await executeRequest({
     config,
     path,
     method,
@@ -668,9 +687,10 @@ const apiBlobRequestInternal = async ({
   });
 
   if (!response.ok) {
-    return throwResponseError(response);
+    return throwResponseError(response).finally(assertCurrent);
   }
 
+  assertCurrent();
   const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim();
 
   if (contentType === undefined || !acceptedContentTypes.includes(contentType)) {
@@ -685,6 +705,7 @@ const apiBlobRequestInternal = async ({
   try {
     blob = await response.blob();
   } catch (error) {
+    assertCurrent();
     if (isAbortError(error)) throw error;
     throw new ApiError({
       kind: 'invalid-response',
@@ -692,6 +713,7 @@ const apiBlobRequestInternal = async ({
       requestId: getResponseRequestId(response),
     });
   }
+  assertCurrent();
   return blob.type === contentType ? blob : blob.slice(0, blob.size, contentType);
 };
 
