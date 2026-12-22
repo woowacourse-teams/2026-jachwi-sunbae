@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import type { MapAddress } from '@/features/map/model/Map';
 import { useCreateProperty } from '@/features/property/api/usePropertyMutations';
 import { toQuickPropertyInput } from '@/features/property/lib/propertyForm';
@@ -5,6 +7,7 @@ import { toQuickPropertyInput } from '@/features/property/lib/propertyForm';
 type Options = {
   /** 만든 매물 번호와 만든 위치를 넘긴다. 지도는 그 자리로 다가가 새 매물을 알린다. */
   onCreated: (propertyId: number, location: MapAddress) => void;
+  onDisplayError: (propertyId: number) => void;
   onError: () => void;
 };
 
@@ -13,17 +16,28 @@ type Options = {
  * 이름은 `새 매물`, 보증금과 월세는 0으로 만들고 나머지는 상세에서 채운다.
  * 새 매물 상세는 기본 정보 탭으로 열린다.
  */
-const useQuickCreateProperty = ({ onCreated, onError }: Options) => {
+const useQuickCreateProperty = ({ onCreated, onError, onDisplayError }: Options) => {
   const createProperty = useCreateProperty('map');
 
-  const create = (location: MapAddress) => {
-    if (createProperty.isPending) return;
-    createProperty
-      .mutateAsync(toQuickPropertyInput(location))
-      .then((created) => {
-        onCreated(created.propertyId, location);
-      })
-      .catch(onError);
+  const saving = useRef(false);
+  const create = async (location: MapAddress) => {
+    if (saving.current || createProperty.isPending) return;
+    saving.current = true;
+    let propertyId: number;
+    try {
+      const created = await createProperty.mutateAsync(toQuickPropertyInput(location));
+      propertyId = created.propertyId;
+    } catch {
+      onError();
+      return;
+    } finally {
+      saving.current = false;
+    }
+    try {
+      await onCreated(propertyId, location);
+    } catch {
+      onDisplayError(propertyId);
+    }
   };
 
   return { create, isCreating: createProperty.isPending };
