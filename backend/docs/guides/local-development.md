@@ -20,7 +20,7 @@ Gradle은 별도로 설치하지 않는다. 저장소의 Gradle Wrapper를 사�
 cp .env.example .env
 ```
 
-기본 예시는 외부 키가 필요 없는 닉네임 인증·`demo` 지도와 로컬 MinIO 값을 포함한다. `.env`는 Git에 커밋하지 않는다.
+기본 예시는 외부 키가 필요 없는 익명 인증·`demo` 지도와 로컬 MinIO 값을 포함한다. `.env`는 Git에 커밋하지 않는다.
 
 ## 3. 로컬 인프라 실행
 
@@ -169,11 +169,12 @@ cp .env.example .env.local
 set -a
 source .env.local
 set +a
-npm run dev
+API_BASE_URL=http://localhost:8080 DEV_API_PROXY_TARGET= ENABLE_MSW=false npm run dev
 ```
 
-브라우저에서 `http://localhost:3000`을 열고 닉네임을 입력한다. 비밀번호를 비우면 같은 닉네임을 입력한 사람이 기록을 함께 사용할 수 있다. 비밀번호를 입력하면 같은 닉네임의
-비밀번호 없는 기록과 분리된 보호 기록으로 시작하고, 이후 같은 비밀번호가 필요하다. 빈 데이터베이스에서는 최초 로그인 시 회원이 생성되며 매물은 직접 등록한다.
+로컬 실제 API를 확인할 때는 `API_BASE_URL`을 명시한다. 예제의 빈 주소를 그대로 로드하면 프론트 초기화 단계에서 앱을 열지 못하고 인증 요청도 발생하지 않는다. 위 명령은 개발 서버를 실제 로컬 백엔드로 연결하며 환경 파일 값을 바꾸지 않는다.
+
+브라우저에서 `http://localhost:3000`을 열면 `POST /api/auth/login`이 자동으로 호출된다. 유효한 Refresh 쿠키가 없으면 새 익명 회원을 생성하고, 유효한 쿠키가 있으면 기존 회원의 기록을 복원한다. 닉네임이나 비밀번호를 입력하지 않는다. 새 회원은 매물을 직접 등록할 수 있다.
 
 실제 네이버 지도 화면을 확인할 때는 프론트엔드 `.env.local`의 `MAP_PROVIDER_MODE`를 `naver`로 바꾸고 `NAVER_MAP_CLIENT_ID`를 설정한다.
 
@@ -203,4 +204,4 @@ Kakao Developers 앱에 허용 IP를 설정했다면 현재 PC의 공인 IP를 �
 - [ ] Docker MySQL과 MinIO가 healthy다.
 - [ ] `./gradlew test --no-daemon`이 성공한다.
 - [ ] 프론트엔드가 백엔드 `/api` 요청을 보낼 수 있다.
-- [ ] 닉네임으로 시작한 뒤 매물·사진·메모·체크리스트·2~5개 매물 비교 PDF·지도 흐름이 동작한다.
+- [ ] 익명 인증으로 시작한 뒤 매물·사진·메모·체크리스트·2~5개 매물 비교 PDF·지도 흐름이 동작한다.
