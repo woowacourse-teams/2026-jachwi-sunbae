@@ -104,7 +104,7 @@ const runInformation = (result: ScenarioResult, runDir: string): string => {
       ['대상 버전', build === null ? '확인 불가' : `백엔드 ${build.version} (commit ${build.commit.slice(0, 7)})`],
       ['실행 방식', `자동, Playwright ${PLAYWRIGHT_VERSION}`],
       ['시작 시각·소요 시간', `${kst(result.startedAt)} (KST), ${Math.round(result.durationMs / 1000)}초`],
-      ['테스트 데이터', `닉네임 ${result.member.nickname}, 회원 ID ${result.member.memberId}`],
+      ['테스트 데이터', `QA 이름표 ${result.member.nickname}, 회원 ID ${result.member.memberId}`],
     ],
   );
 };
