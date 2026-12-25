@@ -8,7 +8,7 @@ import { qaConfig } from './config';
 import { EvidenceCollector, type EvidenceRecord, RUNS_DIR } from './evidence';
 import { type ActiveFault, activeFault } from './faults';
 import type { QaMember } from './member';
-import { loadScenario, type ScenarioDoc } from './scenario-doc';
+import { isApprovedScenarioStatus, loadScenario, type ScenarioDoc } from './scenario-doc';
 
 // Expected별 판정(PASS, FAIL, NEEDS_REVIEW, BLOCKED)과 실제 결과 문장, 소요 시간을 JSON으로 남긴다.
 // 승인이나 자동화 상태가 아닌 Scenario는 실행을 거부한다.
@@ -63,7 +63,6 @@ export type ScenarioResult = {
 
 // qa/docs/report-schema.md 4.2: 사람이 먼저 봐야 할 결과를 앞에 둔다.
 const VERDICT_PRIORITY: Verdict[] = ['FAIL', 'NEEDS_REVIEW', 'BLOCKED', 'PASS'];
-const RUNNABLE_STATUSES = new Set(['승인', '자동화']);
 
 const REPOSITORY_ROOT = resolve(__dirname, '../..');
 
@@ -89,7 +88,7 @@ export class ScenarioRun {
   static start(scenarioId: string, member: QaMember, page: Page, testInfo: TestInfo): ScenarioRun {
     const scenario = loadScenario(scenarioId);
     // qa/docs/scenarios/README.md: 자동화는 승인된 Scenario만 한다.
-    if (!RUNNABLE_STATUSES.has(scenario.status)) {
+    if (!isApprovedScenarioStatus(scenario.status)) {
       throw new Error(`${scenarioId}의 상태가 '${scenario.status}'입니다. 승인된 Scenario만 실행합니다.`);
     }
     return new ScenarioRun(scenario, member, page, testInfo);

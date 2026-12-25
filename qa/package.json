@@ -8,6 +8,8 @@
   "scripts": {
     "test": "playwright test",
     "test:smoke": "playwright test tests/smoke.spec.ts",
+    "test:catalog": "tsx --test src/scenario-catalog.test.ts",
+    "scenarios": "tsx src/scenario-cli.ts",
     "typecheck": "tsc --noEmit",
     "report": "playwright show-report",
     "analyze": "tsx src/analyze-cli.ts",
