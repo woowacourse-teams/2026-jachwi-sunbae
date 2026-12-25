@@ -183,6 +183,21 @@ npm run analyze -- runs/<Run ID>   # 저장된 Run을 다시 AI 분석하고 Run
 npm run render -- runs/<Run ID>    # AI 분석 없이 Run Report만 다시 만듦
 ```
 
+#### Scenario ID로 선정하고 실행하기
+
+```bash
+npm run --silent scenarios -- list                        # 승인 목록, 자동 실행 가능한 ID와 제외 사유를 JSON으로 조회
+npm run scenarios -- run F02-S01 F02-S03 --list           # Playwright가 실행할 테스트만 확인
+npm run scenarios -- run F02-S01 F02-S03                  # 두 Scenario를 기존 실행 및 보고서 설정으로 실행
+npm run test:catalog                                     # 서버 없이 카탈로그와 선정 계약 검증
+```
+
+`list`의 `approved`에는 유효한 승인·자동화 Scenario의 ID, 명세 ID, 도메인, 위험도, 문서와 테스트 경로가 있다. 승인된 수동 Scenario의 `testPath`는 `null`이다. 자동 실행 후보는 `runnableIds`에 있고, 카탈로그에서 제외된 문서의 경로와 이유는 `issues`에 있다.
+
+선정 결과의 실행 계약은 `{ "scenarioIds": ["F02-S01", "F02-S03"] }`이다. 실행기는 해당 ID를 다시 확인하고 카탈로그에 기록된 파일만 Playwright에 넘긴다. 선택한 ID 중 하나라도 실행할 수 없거나 중복되면 실행을 시작하기 전에 오류로 끝난다.
+
+선정 결과는 실행 전에 만든 입력이다. 실행 결과와 AI 분석은 기존 `result.json`과 `analysis.json`을 사용하며 [QA 실행 결과 형식](docs/report-schema.md)을 따른다.
+
 ### 7.3. 환경변수
 
 | 이름               | 기본값                         | 설명                                                                                                                                        |
