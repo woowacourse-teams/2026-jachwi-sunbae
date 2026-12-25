@@ -1,6 +1,5 @@
-import { type ApiCall, callApi, parseApiCall, readJson } from '../src/api';
+import { type ApiCall, callApi, parseApiCall } from '../src/api';
 import { test } from '../src/fixtures';
-import { registerProperty } from '../src/property-form';
 import { fail, needsReview, pass, ScenarioRun } from '../src/scenario-run';
 
 // qa/docs/scenarios/F03-S01-property-access-other-member.md
@@ -35,12 +34,31 @@ test('F03-S01 다른 회원의 매물 접근', async ({ page, member, otherMembe
   const exposes = (call: ApiCall): boolean => call.responseText.includes(propertyName);
 
   await run.execute(async () => {
-    const createResponse = await registerProperty(page, { name: propertyName, depositManwon: 500, monthlyRentManwon: 50 });
-    const propertyId = (await readJson<PropertyBody>(createResponse))?.data?.id;
-    if (!createResponse.ok() || propertyId === undefined) {
-      throw new Error(`사전 조건 실패: 주인 회원이 매물을 등록하지 못했다(생성 응답 ${createResponse.status()}).`);
+    if (member.memberId === otherMember.memberId) {
+      throw new Error('사전 조건 실패: 주인 회원과 다른 회원의 ID가 같다.');
     }
-    await page.waitForURL(new RegExp(`/properties/${propertyId}$`));
+
+    const propertyId = await test.step('주인 회원의 매물 준비(API)', async () => {
+      const createCall = await callApi(request, 'POST', `${member.apiOrigin}/api/properties`, {
+        token: member.accessToken,
+        body: {
+          name: propertyName,
+          depositAmount: 5_000_000,
+          monthlyRentAmount: 500_000,
+          address: null,
+          latitude: null,
+          longitude: null,
+          discoverySource: '',
+          roomOptions: [],
+          utilityOptions: [],
+        },
+      });
+      const id = parseApiCall<PropertyBody>(createCall)?.data?.id;
+      if (createCall.status !== 201 || typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
+        throw new Error(`사전 조건 실패: 주인 회원이 매물을 등록하지 못했다(생성 응답 ${createCall.status}).`);
+      }
+      return id;
+    });
     const propertyUrl = `${member.apiOrigin}/api/properties/${propertyId}`;
 
     const before = await test.step('주인 회원의 상세 정보 기록', async () => {
@@ -130,7 +148,7 @@ test('F03-S01 다른 회원의 매물 접근', async ({ page, member, otherMembe
         return deleteCall.status === 404 && remains ? pass(actual) : fail(actual);
       });
 
-      await page.reload();
+      await page.goto(`/properties/${propertyId}`);
       const basicInfo = page.getByRole('region', { name: '매물 기본 정보' });
       await basicInfo.waitFor({ timeout: 10_000 }).catch(() => undefined);
       await run.captureScreen('EV7', basicInfo);

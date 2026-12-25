@@ -19,7 +19,7 @@ let lastRunId: string | null = null;
 
 /**
  * 같은 프로세스에서 겹치지 않는 `runId`를 만든다.
- * `runId`는 닉네임에 쓰이므로 같은 초에 두 실행이 시작되면 같은 회원을 공유하게 된다. 이때는 다음 초까지 기다린다.
+ * `runId`는 QA 이름표와 결과 디렉터리에 쓰인다. 같은 초에 생성되면 결과가 겹칠 수 있으므로 다음 초까지 기다린다.
  */
 export const nextRunId = async (): Promise<string> => {
   let runId = formatRunId(new Date());

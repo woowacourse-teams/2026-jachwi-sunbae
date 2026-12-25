@@ -8,9 +8,9 @@ import { nextRunId } from './run-id';
 const ANALYTICS_URL = /posthog\.com/;
 
 type QaFixtures = {
-  /** 이 테스트만 쓰는 새 회원. 사용하면 로그인한 상태로 매물 목록에서 시작한다. */
+  /** 이 테스트만 쓰는 새 익명 회원. 홈에서 자동 인증한다. */
   member: QaMember;
-  /** 같은 Run의 두 번째 회원 `qa-{runId}-b`. 화면 없이 API로 시작한다. 사용하면 member도 함께 준비된다. */
+  /** 같은 Run의 두 번째 익명 회원. 결과용 이름표는 `qa-{runId}-b`이며, 별도 API 요청 컨텍스트에서 시작한다. */
   otherMember: ApiMember;
 };
 
