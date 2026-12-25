@@ -198,6 +198,20 @@ npm run test:catalog                                     # 서버 없이 카탈�
 
 선정 결과는 실행 전에 만든 입력이다. 실행 결과와 AI 분석은 기존 `result.json`과 `analysis.json`을 사용하며 [QA 실행 결과 형식](docs/report-schema.md)을 따른다.
 
+#### Git 변경으로 실행 대상을 미리 보기
+
+```bash
+npm run --silent impact:select -- <base> <head>
+npm run test:impact
+npm run --silent impact:evaluate -- <확정 입력 JSON> <확정 라벨 JSON> [calibration|holdout|all]
+```
+
+`impact:select`는 두 커밋의 직접 비교를 사용한다. PR 전체 변경을 보려면 PR의 merge base와 head를 넘긴다. Git 변경 상태와 경로를 JSON으로 출력하고, 이름 변경·복사는 변경 전후 경로를, 삭제는 이전 경로를 규칙에 적용한다. 실행 후보는 명령을 실행한 체크아웃의 검증된 카탈로그에서 고른다.
+
+`scenarioIds`는 실행 후보, `requiredScenarioIds`는 경로 규칙이 필수로 분류한 ID다. `ruleMatches`에는 도메인, 해당 파일, 영향 이유와 추가 검토 필요 여부가 들어간다. 분류할 수 없는 런타임 파일이나 현재 카탈로그에 없는 필수 ID가 발견되면 `mode: "full"`과 `fallbackPaths`를 출력하고 카탈로그 전체를 후보로 둔다. 카탈로그로 검증할 수 없는 도메인은 규칙 근거의 `manualReview`에서 확인한다. 이 명령은 테스트 실행이나 외부 API 호출 없이 미리보기만 한다.
+
+`impact:evaluate`는 고정한 과거 커밋과 그 시점의 카탈로그를 입력으로 사용한다. 선정 결과를 만든 뒤 동일 버전의 승인 라벨을 읽어 보정군·최종 평가군별 필수 Recall, 선정 Precision, 중요 시나리오 누락을 집계한다. 각 사례의 Git Diff 수집 시간과 규칙 선정 시간도 분리해 기록한다.
+
 ### 7.3. 환경변수
 
 | 이름               | 기본값                         | 설명                                                                                                                                        |
