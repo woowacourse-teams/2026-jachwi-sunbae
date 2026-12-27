@@ -1,0 +1,240 @@
+{
+  "split": "holdout",
+  "dataset_version": "0.1.0",
+  "selector_model": "gpt-6-luna",
+  "embedding_model": "text-embedding-3-small",
+  "repeats": 3,
+  "paid_calls_made": 0,
+  "model_context": 1050000,
+  "standard_input_limit": 272000,
+  "selector_output_limit": 2048,
+  "b_batch_limit": 60000,
+  "b_batch_output_limit": 1536,
+  "b_head_output_limit": 4096,
+  "d_cross_case": {
+    "eligible": true,
+    "equal_catalog": true,
+    "local_prefix_tokens": 1720
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "base": "36f3b34c6963d648cd48ac01e36907d2b97dfc7d",
+      "head": "e164ccbac2e21952447d29d300202cff92910138",
+      "common_sha256": "da3b789509ad364807ed4f82e0c1a8b352ca185db49d8baf1df02f0f765cd9c7",
+      "source_sha256": "d9c8af9e2f63f02b3817152572d72bc71b1e44d7208b1b8ee19b7a8b8e1e8ed2",
+      "source_file_count": 1183,
+      "source_exclusions": [
+        "frontend/src/app/test-browser/main.tsx",
+        "frontend/src/pages/privacy/PrivacyPage.tsx",
+        "frontend/src/shared/assets/imageAssets.ts",
+        "frontend/src/shared/assets/propertyImageAssets.ts",
+        "frontend/src/shared/config/accountDeletion.ts"
+      ],
+      "c0_local_tokens": 6211,
+      "a_local_tokens": 1019516,
+      "c0_input_budget": 7089,
+      "a_reference_input_budget": 1047952,
+      "a_locally_fits": true,
+      "b_input_budget": 11629,
+      "c1_input_budget": 20641,
+      "c1_index_tokens": 1049600,
+      "c1_index_calls": 13,
+      "c1_query_tokens": 1837,
+      "b_groups_total": 20,
+      "b_groups_new": 20,
+      "b_group_input_budget": 1123698,
+      "b_merge_input_budget": 34948
+    },
+    {
+      "id": "C04",
+      "base": "9cf76321253938d79bc52e1cf3e0a23930da2298",
+      "head": "85a4ff37541c37cfb446be74de4f61bee045463a",
+      "common_sha256": "fa9746f35981657116d7b411f00148ed5dab8432fbba2b8a4e3375145a9489eb",
+      "source_sha256": "f94f9a1b096d46d6f3516a235496aa860eb83aa83d9d3b13c4685bdf81b2ba1c",
+      "source_file_count": 1164,
+      "source_exclusions": [
+        "frontend/src/app/test-browser/main.tsx",
+        "frontend/src/pages/privacy/PrivacyPage.tsx",
+        "frontend/src/shared/assets/imageAssets.ts",
+        "frontend/src/shared/assets/propertyImageAssets.ts",
+        "frontend/src/shared/config/accountDeletion.ts"
+      ],
+      "c0_local_tokens": 4599,
+      "a_local_tokens": 994197,
+      "c0_input_budget": 5315,
+      "a_reference_input_budget": 1047952,
+      "a_locally_fits": true,
+      "b_input_budget": 9856,
+      "c1_input_budget": 18867,
+      "c1_index_tokens": 224703,
+      "c1_index_calls": 3,
+      "c1_query_tokens": 1029,
+      "b_groups_total": 20,
+      "b_groups_new": 16,
+      "b_group_input_budget": 930001,
+      "b_merge_input_budget": 34948
+    },
+    {
+      "id": "C05",
+      "base": "f4b29e48497f0c4191539cedc4fae34f3d48cd8d",
+      "head": "c5511464ede0f23053c1d786a649c85f8c13b7be",
+      "common_sha256": "b54cc749c7581010b6e9220c4165fdc948127e6aa7a50acafcd2c752ba90f791",
+      "source_sha256": "6c4677942db5f1942a4df5cc3434c0847f76cf07d2898e68a8f33ad056825fdf",
+      "source_file_count": 1105,
+      "source_exclusions": [
+        "frontend/src/app/test-browser/main.tsx",
+        "frontend/src/pages/privacy/PrivacyPage.tsx",
+        "frontend/src/shared/assets/imageAssets.ts",
+        "frontend/src/shared/assets/propertyImageAssets.ts",
+        "frontend/src/shared/config/accountDeletion.ts"
+      ],
+      "c0_local_tokens": 79671,
+      "a_local_tokens": 989587,
+      "c0_input_budget": 87895,
+      "a_reference_input_budget": 1047952,
+      "a_locally_fits": true,
+      "b_input_budget": 92435,
+      "c1_input_budget": 101447,
+      "c1_index_tokens": 333836,
+      "c1_index_calls": 4,
+      "c1_query_tokens": 2048,
+      "b_groups_total": 18,
+      "b_groups_new": 16,
+      "b_group_input_budget": 972431,
+      "b_merge_input_budget": 31499
+    },
+    {
+      "id": "C08",
+      "base": "bd95478e585f6dd4cfd56d530fd9b6fe08deafc1",
+      "head": "0474096a834c88a4c759bd8c0dee5dcf4f0939b2",
+      "common_sha256": "4d47b5ae3f5c14ea36daec7d781f0c83941fa80f8e15276279b7f1d6fcdf15d5",
+      "source_sha256": "d33a0c8a622bc78720ee0c8cbae047ef7e53d3a1f54974d42b7ac52985cbcdac",
+      "source_file_count": 1180,
+      "source_exclusions": [
+        "frontend/src/app/test-browser/main.tsx",
+        "frontend/src/pages/privacy/PrivacyPage.tsx",
+        "frontend/src/shared/assets/imageAssets.ts",
+        "frontend/src/shared/assets/propertyImageAssets.ts",
+        "frontend/src/shared/config/accountDeletion.ts"
+      ],
+      "c0_local_tokens": 4715,
+      "a_local_tokens": 1013038,
+      "c0_input_budget": 5443,
+      "a_reference_input_budget": 1047952,
+      "a_locally_fits": true,
+      "b_input_budget": 9984,
+      "c1_input_budget": 18995,
+      "c1_index_tokens": 99260,
+      "c1_index_calls": 1,
+      "c1_query_tokens": 2048,
+      "b_groups_total": 20,
+      "b_groups_new": 13,
+      "b_group_input_budget": 785238,
+      "b_merge_input_budget": 34948
+    },
+    {
+      "id": "C09",
+      "base": "86fa2438250641e9559004fb518b868e002cf0bd",
+      "head": "16a56bdeeb6b97374d11e01e0acdd531836a9570",
+      "common_sha256": "4076ee01cc107c5f0192b384a03898b2a288492bdf7cb04e6485deaec755a957",
+      "source_sha256": "56e93eeb60876c46e8955823e5a484dd35d532e508d5c3216c0e6d67993372cc",
+      "source_file_count": 913,
+      "source_exclusions": [
+        "frontend/src/app/test-browser/main.tsx",
+        "frontend/src/features/property/ui/property-card/PropertyCard.tsx",
+        "frontend/src/pages/design-home/ui/GuideCard.tsx",
+        "frontend/src/pages/design-home/ui/HomeHeader.tsx",
+        "frontend/src/pages/design-records/hooks/useRecordsMapLayers.ts",
+        "frontend/src/pages/landing/desktop/LandingDesktopPage.tsx",
+        "frontend/src/pages/landing/mobile/LandingMobilePage.tsx",
+        "frontend/src/pages/privacy/PrivacyPage.tsx",
+        "frontend/src/pages/property-compare/ui/compare-property-option/ComparePropertyOption.tsx",
+        "frontend/src/pages/property-compare/ui/compare-table/CompareTable.tsx",
+        "frontend/src/shared/config/accountDeletion.ts",
+        "frontend/src/shared/ui/desktop-header/DesktopHeader.tsx",
+        "frontend/src/shared/ui/state-illustration/StateIllustration.tsx"
+      ],
+      "c0_local_tokens": 6195,
+      "a_local_tokens": 692200,
+      "c0_input_budget": 7071,
+      "a_reference_input_budget": 761677,
+      "a_locally_fits": true,
+      "b_input_budget": 11612,
+      "c1_input_budget": 20623,
+      "c1_index_tokens": 416003,
+      "c1_index_calls": 5,
+      "c1_query_tokens": 1719,
+      "b_groups_total": 14,
+      "b_groups_new": 13,
+      "b_group_input_budget": 751571,
+      "b_merge_input_budget": 24600
+    }
+  ],
+  "stages": {
+    "C0 selection": {
+      "calls": 15,
+      "input_tokens": 338439,
+      "output_tokens": 30720,
+      "cost_nanodollars": 49203900
+    },
+    "C1 selection": {
+      "calls": 15,
+      "input_tokens": 541719,
+      "output_tokens": 30720,
+      "cost_nanodollars": 69531900
+    },
+    "B selection": {
+      "calls": 15,
+      "input_tokens": 406548,
+      "output_tokens": 30720,
+      "cost_nanodollars": 56014800
+    },
+    "C1 index": {
+      "calls": 26,
+      "input_tokens": 2123402,
+      "output_tokens": 0,
+      "cost_nanodollars": 42468040
+    },
+    "C1 query": {
+      "calls": 5,
+      "input_tokens": 8681,
+      "output_tokens": 0,
+      "cost_nanodollars": 173620
+    },
+    "B build": {
+      "calls": 21,
+      "input_tokens": 1158646,
+      "output_tokens": 34816,
+      "cost_nanodollars": 133272600
+    },
+    "B update": {
+      "calls": 62,
+      "input_tokens": 3565236,
+      "output_tokens": 105472,
+      "cost_nanodollars": 409259600
+    },
+    "D same case": {
+      "calls": 6,
+      "input_tokens": 608682,
+      "output_tokens": 12288,
+      "cost_nanodollars": 82229250
+    },
+    "D cross case": {
+      "calls": 9,
+      "input_tokens": 665283,
+      "output_tokens": 18432,
+      "cost_nanodollars": 92376375
+    }
+  },
+  "total_billable_calls": 174,
+  "total_cost_nanodollars": 934530085,
+  "a_cost_reference": {
+    "calls": 0,
+    "input_tokens": 14860455,
+    "output_tokens": 30720,
+    "cost_nanodollars": 2995131000,
+    "mode": "local_estimate_only",
+    "estimated_cost_at_local_input_nanodollars": 2848162800
+  }
+}

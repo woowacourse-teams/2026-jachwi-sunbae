@@ -1,0 +1,7 @@
+M	backend/src/main/java/com/jachwisunbae/common/exception/errorcode/ErrorCode.java
+M	backend/src/main/java/com/jachwisunbae/property/controller/PropertyController.java
+A	backend/src/main/java/com/jachwisunbae/property/controller/dto/response/PropertyAiImportResponse.java
+A	backend/src/main/java/com/jachwisunbae/property/service/PropertyAiImportService.java
+M	backend/src/main/java/com/jachwisunbae/property/service/PropertyService.java
+M	backend/src/main/resources/application.yml
+M	backend/src/test/java/com/jachwisunbae/property/service/PropertyServiceIntegrationTest.java

@@ -1,0 +1,5 @@
+M	docs/product/specs/photo.md
+M	docs/product/specs/property.md
+M	frontend/src/pages/property-detail/ui/property-hero-photo/PropertyHeroPhoto.tsx
+M	frontend/src/pages/property-detail/ui/property-roadview/PropertyRoadview.tsx
+M	frontend/test/pages/property-detail/PropertyRoadview.test.tsx

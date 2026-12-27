@@ -1,0 +1,102 @@
+{
+  "datasetVersion": "0.1.0",
+  "ruleVersion": "git-path-rules-v1",
+  "referencePullRequest": 861,
+  "evaluations": [
+    {
+      "cases": [
+        {
+          "id": "C02",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F02-S02",
+              "F02-S03",
+              "F03-S01",
+              "F06-S01"
+            ]
+          }
+        },
+        {
+          "id": "C03",
+          "result": {
+            "scenarioIds": [
+              "F06-S01"
+            ]
+          }
+        },
+        {
+          "id": "C06",
+          "result": {
+            "scenarioIds": []
+          }
+        },
+        {
+          "id": "C07",
+          "result": {
+            "scenarioIds": []
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        {
+          "id": "C01",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F02-S02",
+              "F02-S03",
+              "F06-S01"
+            ]
+          }
+        },
+        {
+          "id": "C04",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F02-S02",
+              "F02-S03",
+              "F03-S01",
+              "F06-S01"
+            ]
+          }
+        },
+        {
+          "id": "C05",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F02-S02",
+              "F02-S03",
+              "F03-S01",
+              "F06-S01"
+            ]
+          }
+        },
+        {
+          "id": "C08",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F02-S02",
+              "F02-S03",
+              "F03-S01"
+            ]
+          }
+        },
+        {
+          "id": "C09",
+          "result": {
+            "scenarioIds": [
+              "F02-S01",
+              "F03-S01"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
