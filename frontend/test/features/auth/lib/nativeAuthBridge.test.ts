@@ -108,3 +108,22 @@ describe('네이티브 로그인 브리지', () => {
     await expect(result).resolves.toEqual({ status: 'error', code: 'timeout' });
   });
 });
+
+it('로그인 두 건의 응답이 거꾸로 오면 잘못된 nonce가 있는 요청만 실패한다', async () => {
+  vi.useFakeTimers();
+  const sent = installApp(() => null);
+  const first = requestNativeLogin({ provider: 'apple', nonce: 'one' });
+  const second = requestNativeLogin({ provider: 'kakao', nonce: 'two' });
+  for (const request of [...sent].reverse()) {
+    window.dispatchEvent(
+      new CustomEvent('jachwi-auth', {
+        detail: { requestId: request.requestId, status: 'success', nonce: 'one', idToken: 'token' },
+      }),
+    );
+  }
+  expect(await Promise.all([first, second])).toEqual([
+    { status: 'success', nonce: 'one', idToken: 'token' },
+    { status: 'error', code: 'failed' },
+  ]);
+  expect(vi.getTimerCount()).toBe(0);
+});

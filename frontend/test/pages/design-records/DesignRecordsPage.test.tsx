@@ -11,6 +11,7 @@ import { propertyHandlers } from '@/app/mocks/handlers/propertyHandlers';
 import { createStreetMemoHandlers } from '@/app/mocks/handlers/streetMemoHandlers';
 import { failure, getMockProperties, propertyListItemResponse, success } from '@/app/mocks/mockStore';
 import DesignRecordsPage from '@/pages/design-records/DesignRecordsPage';
+import * as recordsHook from '@/pages/design-records/hooks/useRecords';
 import { resetAuthenticationForTests, setAuthentication } from '@/features/auth/model/authStore';
 import type { MapCanvasProps } from '@/features/map/model/MapCanvas';
 import { rememberMovedProperty, resetMovedPropertyForTests } from '@/features/property/model/movedProperty';
@@ -988,4 +989,31 @@ it('찜한 동네 토글을 켜면 찜한 행정동 영역이 지도에 나타�
   await waitFor(() => expect(screen.queryByRole('img', { name: '찜한 영역 역삼1동' })).not.toBeInTheDocument());
   localStorage.removeItem('jachwi:records-bookmark-layer-rail');
   writeBookmarkedAdminDongs([]);
+});
+
+it('생성한 매물을 지도에 표시하지 못하면 다시 등록하지 않고 해당 상세로 이동한다', async () => {
+  const user = userEvent.setup();
+  const original = recordsHook.default;
+  const revealCreated = vi.fn((id: string) => {
+    throw new Error('표시 실패 ' + id);
+  });
+  const spy = vi
+    .spyOn(recordsHook, 'default')
+    .mockImplementation((...args) => ({ ...original(...args), revealCreated }));
+  const created = captureCreatedProperties();
+  try {
+    renderRecords();
+    await screen.findByText('신림역 원룸');
+    await user.click(screen.getByRole('button', { name: '빈 곳 찍기' }));
+    await user.click(screen.getByRole('button', { name: '말풍선 본 방 기록하기' }));
+    await waitFor(() => expect(revealCreated).toHaveBeenCalledOnce());
+    const id = revealCreated.mock.calls[0][0];
+    expect(id).toMatch(/^\d+$/);
+    await waitFor(() => expect(screen.getByTestId('current-path').textContent).toBe('/properties/' + id));
+    expect(created.bodies).toHaveLength(1);
+    expect(screen.queryByText(/매물을 만들지 못했어요/)).not.toBeInTheDocument();
+  } finally {
+    created.stop();
+    spy.mockRestore();
+  }
 });

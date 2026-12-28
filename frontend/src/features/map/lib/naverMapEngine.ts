@@ -13,6 +13,7 @@ const toMapLevel = (zoom: number): number => clamp(NAVER_ZOOM_BASE - zoom, 1, 14
 let naverSdkPromise: Promise<void> | null = null;
 let hasAuthFailed = false;
 export const NAVER_AUTH_FAILURE_EVENT = 'jachwi:naver-auth-failure';
+export const hasNaverAuthFailed = () => hasAuthFailed;
 export const isNaverSdkAvailable = () => !hasAuthFailed && window.naver?.maps != null;
 /** `load()`가 끝난 뒤에 부른다. SDK가 없으면(불러오기 전이거나 인증 실패로 폐기됨) 그 자리에서 오류로 알린다. */
 const naverMaps = (): NaverMapsNamespace => {
@@ -32,6 +33,7 @@ const loadNaverSdk = (clientId: string): Promise<void> => {
     // 인증 응답은 SDK ready 이후에도 도착하며, 실패하면 SDK가 내부 객체를 폐기한다.
     window.navermap_authFailure = () => {
       hasAuthFailed = true;
+      naverPanoramaPromise = null;
       reject(new Error('Naver Maps 인증에 실패했습니다.'));
       window.dispatchEvent(new Event(NAVER_AUTH_FAILURE_EVENT));
     };
@@ -88,32 +90,38 @@ let naverPanoramaPromise: Promise<void> | null = null;
 
 /** 기본 SDK를 불러온 뒤 로드뷰 서브모듈을 한 번만 붙인다. 실패하면 다음 호출에서 다시 받는다. */
 export const loadNaverPanorama = (clientId: string): Promise<void> => {
+  if (hasAuthFailed) return Promise.reject(new Error('Naver Maps 인증에 실패했습니다.'));
   if (naverPanoramaPromise !== null) return naverPanoramaPromise;
   naverPanoramaPromise = loadNaverSdk(clientId)
     .then(() => {
+      if (hasAuthFailed) throw new Error('Naver Maps 인증에 실패했습니다.');
       if (naverMaps().Panorama !== undefined) return;
       return new Promise<void>((resolve, reject) => {
         const script = document.createElement('script');
         script.async = true;
         script.src = NAVER_PANORAMA_SCRIPT_URL;
-        script.addEventListener(
-          'load',
-          () => {
-            if (naverMaps().Panorama === undefined) reject(new Error('Naver 로드뷰를 불러오지 못했습니다.'));
-            else resolve();
-          },
-          { once: true },
-        );
-        script.addEventListener(
-          'error',
-          () => {
+        const finish = (error?: Error) => {
+          window.removeEventListener(NAVER_AUTH_FAILURE_EVENT, onAuthFailure);
+          script.onload = null;
+          script.onerror = null;
+          if (error) {
             script.remove();
-            reject(new Error('Naver 로드뷰를 불러오지 못했습니다.'));
-          },
-          { once: true },
-        );
+            reject(error);
+          } else resolve();
+        };
+        const onAuthFailure = () => finish(new Error('Naver Maps 인증에 실패했습니다.'));
+        window.addEventListener(NAVER_AUTH_FAILURE_EVENT, onAuthFailure);
+        script.onload = () =>
+          finish(
+            window.naver?.maps?.Panorama === undefined ? new Error('Naver 로드뷰를 불러오지 못했습니다.') : undefined,
+          );
+        script.onerror = () => finish(new Error('Naver 로드뷰를 불러오지 못했습니다.'));
         document.head.append(script);
       });
+    })
+    .then(() => {
+      // 스크립트 load 직후 같은 실행 차례에서 인증 실패가 도착할 수도 있다.
+      if (hasAuthFailed) throw new Error('Naver Maps 인증에 실패했습니다.');
     })
     .catch((error: unknown) => {
       naverPanoramaPromise = null;

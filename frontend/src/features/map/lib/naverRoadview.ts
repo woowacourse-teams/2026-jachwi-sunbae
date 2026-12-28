@@ -108,7 +108,7 @@ export const mountNaverRoadview = (
     dispose: () => {
       if (viewFrame !== null) window.cancelAnimationFrame(viewFrame);
       resize?.disconnect();
-      listeners.forEach((listener) => maps.Event.removeListener(listener));
+      if (window.naver?.maps === maps) listeners.forEach((listener) => maps.Event.removeListener(listener));
       view.remove();
     },
     resetView: () => {

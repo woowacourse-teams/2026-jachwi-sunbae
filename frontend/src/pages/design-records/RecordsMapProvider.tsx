@@ -104,6 +104,10 @@ export const RecordsMapProvider = ({
       }
       records.setNotice('매물을 기록했어요. 항목을 눌러 정보를 채워 주세요.');
     },
+    onDisplayError: (id) => {
+      setCreatingAt(null);
+      navigate(propertyDetailPath(id), { replace: true });
+    },
     onError: () => {
       setCreatingAt(null);
       records.setNotice('매물을 만들지 못했어요. 다시 시도해 주세요.');
@@ -122,7 +126,7 @@ export const RecordsMapProvider = ({
     onRegister: (location) => {
       if (quickCreate.isCreating) return;
       setCreatingAt(location);
-      quickCreate.create(location);
+      void quickCreate.create(location);
     },
   });
   useEscapeKey(() => layers.cancelPlacement());

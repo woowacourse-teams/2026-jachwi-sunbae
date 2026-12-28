@@ -120,3 +120,48 @@ it('Client ID가 없거나 SDK를 이미 받았으면 미리 받지 않는다', 
   preloadNaverSdk('test');
   expect(preloads()).toHaveLength(0);
 });
+
+it('인증 실패 뒤 기본 지도와 이미 받은 로드뷰를 모두 거절한다', async () => {
+  const { naverEngine, loadNaverPanorama, isNaverSdkAvailable } = await isolatedModule();
+  const loading = loadNaverPanorama('test');
+  mockSdk();
+  Object.assign(window.naver?.maps ?? {}, { Panorama: class {} });
+  window.jachwiNaverSdkReady?.();
+  await loading;
+  expect(isNaverSdkAvailable()).toBe(true);
+  window.navermap_authFailure?.();
+  expect(isNaverSdkAvailable()).toBe(false);
+  await expect(naverEngine('test').load()).rejects.toThrow('인증에 실패');
+  await expect(loadNaverPanorama('test')).rejects.toThrow('인증에 실패');
+});
+
+it('기본 SDK 전송 실패는 대기자 모두에게 전달하고 다음 호출에서 다시 받는다', async () => {
+  const { naverEngine } = await isolatedModule();
+  const engine = naverEngine('test');
+  const pending = Promise.allSettled([engine.load(), engine.load()]);
+  expect(scripts()).toHaveLength(1);
+  scripts()[0].dispatchEvent(new Event('error'));
+  expect((await pending).map((result) => result.status)).toEqual(['rejected', 'rejected']);
+  expect(scripts()).toHaveLength(0);
+  const retry = engine.load();
+  mockSdk();
+  window.jachwiNaverSdkReady?.();
+  await retry;
+});
+
+it.each(['before', 'after'])('로드뷰 load 전후의 인증 실패가 성공으로 바뀌지 않는다 (%s)', async (timing) => {
+  const { loadNaverPanorama } = await isolatedModule();
+  const loading = loadNaverPanorama('test');
+  mockSdk();
+  window.jachwiNaverSdkReady?.();
+  await Promise.resolve();
+  const script = document.querySelector('script[src$="maps-panorama.js"]');
+  expect(script).not.toBeNull();
+  if (timing === 'before') window.navermap_authFailure?.();
+  Object.assign(window.naver?.maps ?? {}, { Panorama: class {} });
+  script?.dispatchEvent(new Event('load'));
+  if (timing === 'after') window.navermap_authFailure?.();
+  script?.remove();
+  await expect(loading).rejects.toThrow('인증에 실패');
+  await expect(loadNaverPanorama('test')).rejects.toThrow('인증에 실패');
+});
