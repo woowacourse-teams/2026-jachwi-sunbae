@@ -22,6 +22,7 @@ import {
   LOGIN_PATH,
   MAP_SELECT_LOCATION_PATH,
   MY_ALIAS_PATH,
+  MY_FEEDBACK_PATH,
   MY_PATH,
   type NeighborhoodBasePath,
   NEIGHBORHOODS_NEARBY_PATH,
@@ -148,6 +149,7 @@ const AppRoutes = () => {
           {/* 저렴한 한 끼도 같은 통합 지도 화면 안에서 그려, 지도와 줌, 중심이 다른 지도 화면과 이어진다. 탭마다 주소가 따로 있다. */}
           <Route path={ROUTE_PATTERNS.cheapMeals} element={lazyPage(<CheapMealsRoute />)} />
           <Route path={MY_PATH} />
+          <Route path={MY_FEEDBACK_PATH} />
           <Route path={ROUTE_PATTERNS.propertyRecords}>
             <Route index element={lazyPage(<PropertyDetailPage />)} />
             <Route

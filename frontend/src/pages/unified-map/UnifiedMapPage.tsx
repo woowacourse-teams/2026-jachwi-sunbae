@@ -17,10 +17,12 @@ import useIsDesktop from '@/shared/lib/hooks/useIsDesktop';
 import {
   CHEAP_MEALS_PATH,
   CHECKLISTS_PATH,
+  MY_FEEDBACK_PATH,
   MY_PATH,
   NEIGHBORHOODS_PATH,
   RECORDS_PATH,
 } from '@/shared/lib/navigation/appPaths';
+import AreaSkeleton from '@/shared/ui/area-skeleton/AreaSkeleton';
 import MobileBottomTabs from '@/shared/ui/bottom-tab-bar/MobileBottomTabs';
 import { MapPanelProvider } from '@/shared/ui/map-list-header/MapPanelContext';
 import { MapModeProvider, type MapModeSwitch } from '@/shared/ui/map-mode-tile/MapModeContext';
@@ -32,6 +34,7 @@ import MyMapPanel from './ui/MyMapPanel';
 /** 휴대폰에서 체크리스트처럼 지도 밖 화면에 다녀오면 이 화면이 새로 그려진다. 그때도 보던 가운데와 확대 단계로 돌아온다. */
 const unifiedMapView: MapViewMemory = { view: null };
 
+const FeedbackPage = lazy(() => import('@/pages/feedback/FeedbackPage'));
 const ChecklistListPage = lazy(() => import('@/pages/checklist-list/ChecklistListPage'));
 
 /** 지도 화면 왼쪽 레일. */
@@ -85,7 +88,8 @@ const UnifiedMapPage = () => {
   const isDesktop = useIsDesktop();
   const [recordsView, setRecordsView] = useRecordsView();
   const params = useParams();
-  const isMy = pathname === MY_PATH;
+  const isFeedback = pathname.replace(/\/+$/, '') === MY_FEEDBACK_PATH;
+  const isMy = pathname === MY_PATH || isFeedback;
   // 체크리스트는 데스크탑에서 마이처럼 내 기록 목록 칸 자리에 들어가고, 오른쪽 지도는 그대로 둔다.
   const isChecklists = pathname === CHECKLISTS_PATH || pathname.startsWith(`${CHECKLISTS_PATH}/`);
   const isPanelRoute = isMy || isChecklists;
@@ -113,7 +117,16 @@ const UnifiedMapPage = () => {
   };
   const toRecords: MapModeSwitch = { target: 'records', onSwitch: () => navigate(recordsUrl) };
   const panel = isMy
-    ? { content: <MyMapPanel onClose={closeMy} />, close: closeMy }
+    ? isFeedback
+      ? {
+          content: (
+            <Suspense fallback={<AreaSkeleton area="list" label="의견 보내기 화면을 불러오는 중이에요." />}>
+              <FeedbackPage />
+            </Suspense>
+          ),
+          close: () => navigate(MY_PATH),
+        }
+      : { content: <MyMapPanel onClose={closeMy} />, close: closeMy }
     : isChecklists
       ? {
           // 목록은 왼쪽 칸에 그대로 두고, 만들기와 편집(`/checklists/new`, `/checklists/:id`)은 옆 상세 칸에 연다.
@@ -202,7 +215,7 @@ const UnifiedMapPage = () => {
                 </div>
               )}
             </div>
-            {!isDesktop && (
+            {!isDesktop && !isFeedback && (
               <MobileBottomTabs
                 recordsTo={recordsUrl}
                 neighborhoodsTo={findingUrl}

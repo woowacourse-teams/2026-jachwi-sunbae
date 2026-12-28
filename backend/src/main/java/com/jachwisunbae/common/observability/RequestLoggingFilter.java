@@ -73,6 +73,10 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         String requestId = UUID.randomUUID().toString();
         long startedAt = System.nanoTime();
         Throwable failure = null;
+        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
+            logFeedbackRequest(request, response, chain, requestId, startedAt, previousContext);
+            return;
+        }
         // 실패한 요청의 본문을 로그에 남기기 위해 요청 본문과 응답 본문의 앞부분을 보관한다.
         // 응답은 모았다가 보내지 않고 그대로 흘려보낸다. 사진처럼 큰 응답이 메모리에 통째로 쌓이지 않게 하기 위해서다.
         ContentCachingRequestWrapper cachingRequest = new ContentCachingRequestWrapper(request, REQUEST_BODY_CACHE_LIMIT);
@@ -97,6 +101,30 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
                 // PrintWriter로 쓴 본문은 내보내야 응답과 로그에 남는다.
                 capturingResponse.flushWriter();
                 logCompletedRequest(cachingRequest, capturingResponse, startedAt, failure);
+            } finally {
+                restoreContext(previousContext);
+            }
+        }
+    }
+
+    private void logFeedbackRequest(final HttpServletRequest request, final HttpServletResponse response,
+                                    final FilterChain chain, final String requestId, final long startedAt,
+                                    final Map<String, String> previousContext) throws ServletException, IOException {
+        response.setHeader(REQUEST_ID_HEADER, requestId);
+        MDC.put(REQUEST_ID, requestId);
+        MDC.put(HTTP_METHOD, request.getMethod());
+        MDC.put(PATH, "/api/feedbacks");
+        boolean completed = false;
+        try {
+            chain.doFilter(request, response);
+            completed = true;
+        } finally {
+            try {
+                int status = completed ? response.getStatus() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
+                var event = status >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR ? LOG.atError() : LOG.atInfo();
+                event.addKeyValue(STATUS, status)
+                        .addKeyValue(DURATION_MILLIS, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt))
+                        .log("Feedback HTTP request completed");
             } finally {
                 restoreContext(previousContext);
             }

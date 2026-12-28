@@ -14,6 +14,8 @@ import com.jachwisunbae.common.exception.server.ServerException;
 import com.jachwisunbae.common.exception.server.ServiceUnavailableException;
 import com.jachwisunbae.common.exception.server.UpstreamServiceException;
 import com.jachwisunbae.common.observability.RequestLoggingFilter;
+import com.jachwisunbae.common.web.ApiRequestPath;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -118,6 +121,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(
             final HttpMediaTypeNotSupportedException exception) {
+        if (isFeedbackRequest()) {
+            return feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
+        }
         log.info("Request media type is not supported");
         return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE);
     }
@@ -125,6 +131,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(
             final MaxUploadSizeExceededException exception) {
+        if (isFeedbackRequest()) {
+            return feedbackInputError(ErrorCode.FEEDBACK_INVALID_ATTACHMENT, "screenshots");
+        }
         log.info("Upload size limit exceeded");
         return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PHOTO_FILE_TOO_LARGE);
     }
@@ -142,9 +151,24 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpectedException(
             final Exception exception,
             final HttpServletRequest request) {
+        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
+            if (exception instanceof MultipartException || exception instanceof ServletException) {
+                return feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
+            }
+            return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.FEEDBACK_SUBMISSION_FAILED);
+        }
         RequestLoggingFilter.recordHandledServerError(request, exception);
         log.error("Unexpected server error: type={}", exception.getClass().getSimpleName(), exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
+    }
+
+    private ResponseEntity<ErrorResponse> feedbackInputError(final ErrorCode code, final String field) {
+        return response(HttpStatus.BAD_REQUEST, code, List.of(new FieldErrorResponse(field, code.publicMessage())));
+    }
+
+    private boolean isFeedbackRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && ApiRequestPath.isWithin(attributes.getRequest(), "/api/feedbacks");
     }
 
     private ResponseEntity<ErrorResponse> response(final HttpStatus status, final ErrorCode errorCode) {
