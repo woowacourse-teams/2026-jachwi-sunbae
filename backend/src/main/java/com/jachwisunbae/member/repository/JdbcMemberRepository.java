@@ -4,8 +4,7 @@ import com.jachwisunbae.member.entity.Member;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -17,9 +16,11 @@ import org.springframework.stereotype.Repository;
 public class JdbcMemberRepository implements MemberRepository {
 
     private final JdbcTemplate jdbcTemplate;
+    private final List<MemberDataLifecycle> lifecycle;
 
-    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate) {
+    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate, final List<MemberDataLifecycle> lifecycle) {
         this.jdbcTemplate = jdbcTemplate;
+        this.lifecycle = List.copyOf(lifecycle);
     }
 
     @Override
@@ -63,19 +64,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void mergeOwnedData(Long source, Long target, LocalDateTime mergedAt) {
-        var quotaDate = mergedAt.atOffset(ZoneOffset.UTC).atZoneSameInstant(ZoneId.of("Asia/Seoul")).toLocalDate();
-        jdbcTemplate.update("""
-                INSERT INTO feedback_daily_quotas (member_id, quota_date, received_count)
-                SELECT ?, quota_date, received_count FROM feedback_daily_quotas source
-                WHERE source.member_id = ? AND source.quota_date = ?
-                ON DUPLICATE KEY UPDATE received_count = LEAST(5, feedback_daily_quotas.received_count + source.received_count)
-                """, target, source, quotaDate);
-        jdbcTemplate.update("DELETE FROM feedback_daily_quotas WHERE member_id = ?", source);
-        jdbcTemplate.update("""
-                UPDATE feedback_submissions SET member_id = ?, updated_at = ?
-                WHERE member_id = ? AND state = 'RECEIVED'
-                """, target, mergedAt, source);
-        hideFeedback(source, mergedAt);
+        lifecycle.forEach(domain -> domain.merge(source, target, mergedAt));
         // 사진의 복합 외래키는 매물 소유권 변경을 따라간다.
         jdbcTemplate.update("UPDATE properties SET member_id = ? WHERE member_id = ?", target, source);
         jdbcTemplate.update("UPDATE user_checklists SET member_id = ? WHERE member_id = ?", target, source);
@@ -133,7 +122,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void deleteOwnedData(final Long memberId, final LocalDateTime deletedAt) {
-        hideFeedback(memberId, deletedAt);
+        lifecycle.forEach(domain -> domain.withdraw(memberId, deletedAt));
         jdbcTemplate.update("""
                 UPDATE property_photos
                 SET deleted_at = ?
@@ -178,22 +167,6 @@ public class JdbcMemberRepository implements MemberRepository {
                 SET updated_at = ?, deleted_at = ?
                 WHERE id = ? AND deleted_at IS NULL AND merged_into_member_id IS NULL
                 """, deletedAt, deletedAt, memberId);
-    }
-
-    private void hideFeedback(final Long memberId, final LocalDateTime now) {
-        jdbcTemplate.update("""
-                UPDATE feedback_submissions SET state = 'HIDDEN', request_fingerprint = NULL, category = NULL,
-                    content = NULL, review_state = NULL, expires_at = NULL, updated_at = ?
-                WHERE member_id = ? AND state IN ('PENDING', 'RECEIVED')
-                """, now, memberId);
-        jdbcTemplate.update("""
-                UPDATE feedback_upload_attempts attempt
-                JOIN feedback_submissions feedback ON feedback.id = attempt.feedback_id
-                SET attempt.state = 'PURGE_PENDING',
-                    attempt.cleanup_after = DATE_ADD(GREATEST(COALESCE(attempt.lease_until, ?), ?), INTERVAL 10 MINUTE),
-                    attempt.lease_until = NULL
-                WHERE feedback.member_id = ? AND feedback.state = 'HIDDEN' AND attempt.state IN ('WRITING', 'COMMITTED')
-                """, now, now, memberId);
     }
 
     private RowMapper<Member> memberRowMapper() {

@@ -1,5 +1,8 @@
 package com.jachwisunbae.feedback.repository;
 
+import com.jachwisunbae.feedback.domain.FeedbackAttachment;
+import com.jachwisunbae.feedback.domain.FeedbackSubmission;
+import com.jachwisunbae.feedback.domain.FeedbackUploadAttempt;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -12,28 +15,31 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class FeedbackRepository {
 
+    private static final String HIDE_SUBMISSIONS = """
+            UPDATE feedback_submissions SET state = 'HIDDEN', request_fingerprint = NULL,
+                category = NULL, content = NULL, review_state = NULL, expires_at = NULL, updated_at = ?
+            """;
+
+    private static final String QUEUE_HIDDEN_ATTACHMENTS = """
+            UPDATE feedback_upload_attempts
+            SET cleanup_after = DATE_ADD(GREATEST(COALESCE(lease_until, ?), ?), INTERVAL ? SECOND),
+                state = 'PURGE_PENDING', lease_until = NULL
+            WHERE state IN ('WRITING', 'COMMITTED')
+                AND feedback_id IN (SELECT id FROM feedback_submissions WHERE state = 'HIDDEN'
+            """;
+
     private final JdbcTemplate jdbc;
 
     public FeedbackRepository(final JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    public record Submission(long id, long memberId, byte[] fingerprint, String state, int lastAttempt,
-                             LocalDateTime receivedAt, LocalDateTime expiresAt) {
-    }
-
-    public record Attempt(long id, int number, LocalDateTime leaseUntil) {
-    }
-
-    public record Attachment(String mediaType, int size, String key) {
-    }
-
-    public Optional<Submission> lockSubmission(final String submissionId) {
+    public Optional<FeedbackSubmission> lockSubmission(final String submissionId) {
         return jdbc.query("""
                 SELECT id, member_id, request_fingerprint, state, last_attempt_no, received_at, expires_at
                 FROM feedback_submissions WHERE submission_id = ? FOR UPDATE
-                """, (rs, row) -> new Submission(rs.getLong("id"), rs.getLong("member_id"),
-                rs.getBytes("request_fingerprint"), rs.getString("state"), rs.getInt("last_attempt_no"),
+                """, (rs, row) -> new FeedbackSubmission(rs.getLong("id"), rs.getLong("member_id"),
+                rs.getBytes("request_fingerprint"), FeedbackSubmission.State.valueOf(rs.getString("state")), rs.getInt("last_attempt_no"),
                 rs.getObject("received_at", LocalDateTime.class), rs.getObject("expires_at", LocalDateTime.class)),
                 submissionId).stream().findFirst();
     }
@@ -57,15 +63,15 @@ public class FeedbackRepository {
         return key.getKey().longValue();
     }
 
-    public Optional<Attempt> lockWritingAttempt(final long feedbackId) {
+    public Optional<FeedbackUploadAttempt> lockWritingAttempt(final long feedbackId) {
         return jdbc.query("""
                 SELECT id, attempt_no, lease_until FROM feedback_upload_attempts
                 WHERE exclusive_feedback_id = ? AND state = 'WRITING' FOR UPDATE
-                """, (rs, row) -> new Attempt(rs.getLong(1), rs.getInt(2),
+                """, (rs, row) -> new FeedbackUploadAttempt(rs.getLong(1), rs.getInt(2),
                 rs.getObject(3, LocalDateTime.class)), feedbackId).stream().findFirst();
     }
 
-    public Attempt reserve(final long feedbackId, final int number, final LocalDateTime now,
+    public FeedbackUploadAttempt reserve(final long feedbackId, final int number, final LocalDateTime now,
                            final LocalDateTime leaseUntil) {
         jdbc.update("UPDATE feedback_submissions SET last_attempt_no = ?, updated_at = ? WHERE id = ?",
                 number, now, feedbackId);
@@ -80,7 +86,7 @@ public class FeedbackRepository {
             statement.setObject(3, leaseUntil);
             return statement;
         }, key);
-        return new Attempt(key.getKey().longValue(), number, leaseUntil);
+        return new FeedbackUploadAttempt(key.getKey().longValue(), number, leaseUntil);
     }
 
     public int receivedCount(final long memberId, final LocalDate date) {
@@ -96,9 +102,9 @@ public class FeedbackRepository {
                 """, memberId, date);
     }
 
-    public void insertAttachments(final long attemptId, final List<Attachment> files) {
+    public void insertAttachments(final long attemptId, final List<FeedbackAttachment> files) {
         for (int index = 0; index < files.size(); index++) {
-            Attachment file = files.get(index);
+            FeedbackAttachment file = files.get(index);
             jdbc.update("""
                     INSERT INTO feedback_attachments (attempt_id, position, media_type, byte_size, storage_key)
                     VALUES (?, ?, ?, ?, ?)
@@ -138,18 +144,35 @@ public class FeedbackRepository {
                 """, Long.class, now);
     }
 
-    public void hideExpired(final long id, final LocalDateTime now, final LocalDateTime cleanupAfter) {
-        int hidden = jdbc.update("""
-                UPDATE feedback_submissions SET state = 'HIDDEN', request_fingerprint = NULL,
-                    category = NULL, content = NULL, review_state = NULL, expires_at = NULL, updated_at = ?
+    public void hideExpired(final long id, final LocalDateTime now, final long graceSeconds) {
+        int hidden = jdbc.update(HIDE_SUBMISSIONS + """
                 WHERE id = ? AND state = 'RECEIVED' AND expires_at <= ?
                 """, now, id, now);
         if (hidden == 1) {
-            jdbc.update("""
-                    UPDATE feedback_upload_attempts SET state = 'PURGE_PENDING', cleanup_after = ?
-                    WHERE feedback_id = ? AND state = 'COMMITTED'
-                    """, cleanupAfter, id);
+            jdbc.update(QUEUE_HIDDEN_ATTACHMENTS + " AND id = ?)", now, now, graceSeconds, id);
         }
+    }
+
+    public void hideMemberSubmissions(final Long memberId, final LocalDateTime now, final long graceSeconds) {
+        jdbc.update(HIDE_SUBMISSIONS + " WHERE member_id = ? AND state IN ('PENDING', 'RECEIVED')", now, memberId);
+        jdbc.update(QUEUE_HIDDEN_ATTACHMENTS + " AND member_id = ?)", now, now, graceSeconds, memberId);
+    }
+
+    public void moveReceivedSubmissions(final Long source, final Long target, final LocalDateTime now) {
+        jdbc.update("""
+                UPDATE feedback_submissions SET member_id = ?, updated_at = ?
+                WHERE member_id = ? AND state = 'RECEIVED'
+                """, target, now, source);
+    }
+
+    public void mergeQuota(final Long source, final Long target, final LocalDate date) {
+        jdbc.update("""
+                INSERT INTO feedback_daily_quotas (member_id, quota_date, received_count)
+                SELECT ?, quota_date, received_count FROM feedback_daily_quotas source
+                WHERE source.member_id = ? AND source.quota_date = ?
+                ON DUPLICATE KEY UPDATE received_count = LEAST(5, feedback_daily_quotas.received_count + source.received_count)
+                """, target, source, date);
+        jdbc.update("DELETE FROM feedback_daily_quotas WHERE member_id = ?", source);
     }
 
     public List<Long> dueCleanup(final LocalDateTime now) {

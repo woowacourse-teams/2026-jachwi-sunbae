@@ -1,24 +1,13 @@
 import { css } from '@emotion/css';
 import type { FormEvent } from 'react';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { useMember } from '@/features/auth/api/useCurrentMember';
-import { submitFeedback } from '@/features/feedback/api/submitFeedback';
-import {
-  type FeedbackDraft,
-  type FeedbackSubmission,
-  type FeedbackType,
-  feedbackTypes,
-  isSameFeedback,
-  MAX_CONTENT_LENGTH,
-  normalizeFeedbackContent,
-} from '@/features/feedback/model/feedback';
-import { getFeedbackFailure } from '@/features/feedback/model/feedbackFailure';
-import FeedbackScreenshots, { type Screenshot } from '@/features/feedback/ui/FeedbackScreenshots';
-import { usePublicConfig } from '@/shared/config/PublicConfigContext';
+import { type FeedbackSubmission, feedbackTypes } from '@/features/feedback/model/feedback';
+import { useFeedbackSession } from '@/features/feedback/model/FeedbackSessionContext';
+import FeedbackScreenshots from '@/features/feedback/ui/FeedbackScreenshots';
 import { focusElement } from '@/shared/lib/focus/focusElement';
-import { useAbortOnUnmount } from '@/shared/lib/hooks/useAbortOnUnmount';
 import useDocumentTitle from '@/shared/lib/hooks/useDocumentTitle';
 import { useKeyboardInset } from '@/shared/lib/hooks/useKeyboardInset';
 import { useNavigationConfirmation } from '@/shared/lib/hooks/useNavigationConfirmation';
@@ -33,7 +22,6 @@ import SelectionControl from '@/shared/ui/selection-control/SelectionControl';
 import TextAreaField from '@/shared/ui/text-field/TextAreaField';
 
 const FeedbackForm = ({ memberId }: { memberId: number }) => {
-  const config = usePublicConfig();
   const keyboardInset = useKeyboardInset();
   const { state }: { state: unknown } = useLocation();
   const returnToMy = useReturnNavigation({
@@ -45,104 +33,39 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
   const typeRef = useRef<HTMLFieldSetElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const newSubmissionRef = useRef<HTMLButtonElement>(null);
-  const request = useRef<AbortController | null>(null);
-  const sequence = useRef(0);
-  const [type, setType] = useState<FeedbackType | null>(null);
-  const [content, setContent] = useState('');
-  const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
-  const [retry, setRetry] = useState<FeedbackSubmission | null>(null);
-  const [failure, setFailure] = useState<ReturnType<typeof getFeedbackFailure> | null>(null);
-  const [validate, setValidate] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [received, setReceived] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
-
-  const normalized = normalizeFeedbackContent(content);
-  const count = Array.from(normalized).length;
-  const files = screenshots.map(({ file }) => file);
-  const draft: FeedbackDraft | null = type === null ? null : { type, content: normalized, screenshots: files };
-  const hasDraft = !received && (type !== null || content !== '' || screenshots.length > 0 || retry !== null);
-  const isSending = useCallback(() => request.current !== null, []);
-  const exit = useNavigationConfirmation(hasDraft, isSending);
-  const requiresNewConfirmation = failure?.needsNewId === true && failure.fields === undefined;
-  const editedAfterFailure = retry !== null && (draft === null || !isSameFeedback(draft, retry));
-  const typeError =
-    (validate && type === null) || failure?.fields?.includes('type') ? '의견 유형을 선택해 주세요.' : undefined;
-  const contentError =
-    count > MAX_CONTENT_LENGTH
-      ? '내용을 1,000자 이하로 줄여 주세요.'
-      : (validate && count === 0) || failure?.fields?.includes('content')
-        ? '의견 내용을 확인해 주세요.'
-        : undefined;
-  const fileError = failure?.fields?.some((field) => field.startsWith('screenshots'))
-    ? '첨부한 파일의 형식과 용량을 확인하거나 다른 파일을 선택해 주세요.'
-    : undefined;
+  const model = useFeedbackSession();
+  const { draft, failure, received, sending, isSending } = model;
+  const exit = useNavigationConfirmation(model.hasDraft, isSending);
 
   useDocumentTitle('의견 보내기');
-  useAbortOnUnmount(request);
 
-  const clearDraft = () => {
-    setContent('');
-    setType(null);
-    setScreenshots([]);
-    setRetry(null);
-  };
-
-  const markEdited = () => {
-    if (failure?.fields !== undefined) setFailure(null);
+  const focusField = (field: string) => {
+    if (field === 'type') focusElement(typeRef.current?.querySelector('input'));
+    if (field === 'content') focusElement(contentRef.current);
   };
 
   const send = async (submission: FeedbackSubmission) => {
-    if (request.current !== null || received || failure?.authenticationEnded) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setSending(true);
-    setFailure(null);
-    try {
-      await submitFeedback(config, memberId, submission, controller.signal);
-      if (controller.signal.aborted) return;
-      clearDraft();
-      setReceived(true);
-    } catch (error: unknown) {
-      if (controller.signal.aborted) return;
-      const result = getFeedbackFailure(error);
-      setFailure(result);
-      setRetry(result.canRetry ? submission : null);
-      if (result.authenticationEnded) clearDraft();
-      if (result.fields?.includes('type')) focusElement(typeRef.current?.querySelector('input'));
-      if (result.fields?.includes('content')) focusElement(contentRef.current);
-    } finally {
-      if (request.current === controller) request.current = null;
-      if (!controller.signal.aborted) setSending(false);
-    }
+    const result = await model.send(memberId, submission);
+    const field = result?.fields?.[0];
+    if (field !== undefined) focusField(field);
+  };
+
+  const startNew = () => {
+    const result = model.validateDraft();
+    if ('field' in result) focusField(result.field);
+    else void send(result.payload);
   };
 
   const submitDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (request.current !== null) return;
-    if (retry !== null) {
-      void send(retry);
+    if (isSending()) return;
+    if (model.retry !== null) {
+      void send(model.retry);
       return;
     }
-    if (requiresNewConfirmation) setConfirmNew(true);
+    if (model.requiresNewConfirmation) setConfirmNew(true);
     else startNew();
-  };
-
-  const startNew = () => {
-    setValidate(true);
-    if (draft === null) {
-      focusElement(typeRef.current?.querySelector('input'));
-    } else if (count === 0 || count > MAX_CONTENT_LENGTH) {
-      focusElement(contentRef.current);
-    } else {
-      void send({ ...draft, submissionId: crypto.randomUUID() });
-    }
-  };
-
-  const addScreenshots = (selected: readonly File[]) => {
-    const additions = selected.map((file) => ({ key: sequence.current++, file }));
-    setScreenshots((previous) => [...previous, ...additions]);
-    markEdited();
   };
 
   const goBack = () => {
@@ -185,7 +108,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
               <fieldset
                 ref={typeRef}
                 className={styles.fieldset}
-                aria-describedby={typeError ? `${id}-type-error` : undefined}
+                aria-describedby={model.typeError ? `${id}-type-error` : undefined}
               >
                 <legend>의견 유형</legend>
                 <div className={styles.choices}>
@@ -195,12 +118,9 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                       type="radio"
                       name={`${id}-type`}
                       value={option.value}
-                      checked={type === option.value}
+                      checked={draft.type === option.value}
                       disabled={sending || failure?.authenticationEnded}
-                      onSelect={() => {
-                        setType(option.value);
-                        markEdited();
-                      }}
+                      onSelect={() => model.changeType(option.value)}
                       className={styles.choice}
                       markClassName={styles.radio}
                       mark={<span />}
@@ -209,9 +129,9 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                     </SelectionControl>
                   ))}
                 </div>
-                {typeError && (
+                {model.typeError && (
                   <p className={styles.error} id={`${id}-type-error`} role="alert">
-                    {typeError}
+                    {model.typeError}
                   </p>
                 )}
               </fieldset>
@@ -221,30 +141,27 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                   label="내용"
                   fieldClassName={styles.contentField}
                   variant="box"
-                  value={content}
-                  error={contentError}
+                  value={draft.content}
+                  error={model.contentError}
                   required
                   readOnly={sending || failure?.authenticationEnded}
                   rows={3}
                   placeholder="어떤 화면에서 무엇이 불편했는지 알려 주세요."
-                  onChange={(event) => {
-                    setContent(event.currentTarget.value);
-                    markEdited();
-                  }}
+                  onChange={(event) => model.changeContent(event.currentTarget.value)}
                 />
-                <span className={styles.counter} aria-label={`최대 1,000자 중 ${count.toLocaleString('ko-KR')}자`}>
-                  {count.toLocaleString('ko-KR')} / 1,000
+                <span
+                  className={styles.counter}
+                  aria-label={`최대 1,000자 중 ${model.count.toLocaleString('ko-KR')}자`}
+                >
+                  {model.count.toLocaleString('ko-KR')} / 1,000
                 </span>
               </div>
               <FeedbackScreenshots
-                screenshots={screenshots}
+                screenshots={draft.screenshots}
                 disabled={sending || failure?.authenticationEnded === true}
-                serverError={fileError}
-                onAdd={addScreenshots}
-                onRemove={(key) => {
-                  setScreenshots((previous) => previous.filter((item) => item.key !== key));
-                  markEdited();
-                }}
+                serverError={model.fileError}
+                onAdd={model.addScreenshots}
+                onRemove={model.removeScreenshot}
               />
             </form>
           </div>
@@ -258,7 +175,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                 </div>
               </div>
             )}
-            {editedAfterFailure && (
+            {model.editedAfterFailure && (
               <Button ref={newSubmissionRef} variant="secondary" disabled={sending} onClick={() => setConfirmNew(true)}>
                 수정한 내용으로 새 의견 보내기
               </Button>
@@ -276,13 +193,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                 isLoading={sending}
                 loadingLabel="의견 보내는 중…"
               >
-                {editedAfterFailure
-                  ? '원래 의견 다시 보내기'
-                  : retry
-                    ? '다시 보내기'
-                    : requiresNewConfirmation
-                      ? '새 의견 보내기'
-                      : '의견 보내기'}
+                {model.submitLabel}
               </Button>
             )}
           </BottomActionArea>

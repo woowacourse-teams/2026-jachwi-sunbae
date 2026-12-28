@@ -26,13 +26,15 @@ class FeedbackCleanup {
 
     private final FeedbackRepository repository;
     private final FeedbackStorage storage;
+    private final FeedbackLifecycle lifecycle;
     private final TransactionTemplate transactions;
     private final Clock clock;
 
-    FeedbackCleanup(final FeedbackRepository repository, final FeedbackStorage storage,
+    FeedbackCleanup(final FeedbackRepository repository, final FeedbackStorage storage, final FeedbackLifecycle lifecycle,
                     final TransactionTemplate transactions, final Clock clock) {
         this.repository = repository;
         this.storage = storage;
+        this.lifecycle = lifecycle;
         this.transactions = transactions;
         this.clock = clock;
     }
@@ -60,10 +62,10 @@ class FeedbackCleanup {
     }
 
     private void cleanAt(final LocalDateTime now) {
-        LocalDateTime afterGrace = now.plus(FeedbackService.CLEANUP_GRACE);
+        LocalDateTime afterGrace = now.plus(FeedbackLifecycle.CLEANUP_GRACE);
         repository.expireAttempts(now, afterGrace);
         for (long id : repository.expiredSubmissions(now)) {
-            transactions.executeWithoutResult(status -> repository.hideExpired(id, now, afterGrace));
+            transactions.executeWithoutResult(status -> lifecycle.expire(id, now));
         }
         for (long id : repository.dueCleanup(now)) {
             try {
@@ -75,6 +77,6 @@ class FeedbackCleanup {
             }
         }
         repository.purgeEmptySubmissions(now.minusDays(1),
-                now.atOffset(ZoneOffset.UTC).atZoneSameInstant(FeedbackService.SEOUL).toLocalDate().minusDays(1));
+                FeedbackLifecycle.quotaDate(now).minusDays(1));
     }
 }

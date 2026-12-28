@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -26,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -89,6 +91,47 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_NOT_AVAILABLE"));
         assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void documentsTheBoundRequestAndErrorResponse() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+        var document = mapper.readTree(result.getResponse().getContentAsString());
+        var endpoint = document.path("paths").path(PATH).path("post");
+        var multipart = endpoint.path("requestBody").path("content").path(MediaType.MULTIPART_FORM_DATA_VALUE);
+        assertThat(multipart.path("schema").path("$ref").asText()).endsWith("/FeedbackSubmissionRequest");
+        assertThat(multipart.path("encoding").path("feedback").path("contentType").asText())
+                .isEqualTo(MediaType.APPLICATION_JSON_VALUE);
+        var request = document.path("components").path("schemas").path("FeedbackSubmissionRequest").path("properties");
+        assertThat(request.path("feedback").path("$ref").asText()).endsWith("/FeedbackMetadataRequest");
+        assertThat(request.path("screenshots").path("items").path("format").asText()).isEqualTo("binary");
+
+        var responses = endpoint.path("responses");
+        for (String code : List.of("400", "401", "404", "429", "500")) {
+            assertThat(responses.path(code).path("content").path(MediaType.APPLICATION_JSON_VALUE)
+                    .path("schema").path("$ref").asText()).endsWith("/ErrorResponse");
+        }
+        assertThat(responses.path("429").path("headers").has(HttpHeaders.RETRY_AFTER)).isTrue();
+        assertThat(responses.path("201").path("content").path(MediaType.APPLICATION_JSON_VALUE)
+                .path("schema").path("$ref").asText()).endsWith("/ApiResponseFeedbackReceiptResponse");
+    }
+
+    @Test
+    void rejectsNumericContentAndDuplicateJsonFields() throws Exception {
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        var numeric = multipart(PATH).part(metadata("""
+                {"submissionId":"%s","type":"BUG","content":123}
+                """.formatted(id)));
+        mvc.perform(authenticated(member, numeric))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("content"));
+        var duplicate = multipart(PATH).part(metadata("""
+                {"submissionId":"%s","type":"BUG","content":"첫 의견","content":"둘째 의견"}
+                """.formatted(id)));
+        mvc.perform(authenticated(member, duplicate))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FEEDBACK_INVALID_INPUT"));
     }
 
     @Test
@@ -191,6 +234,43 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 """, Integer.class)).isEqualTo(2);
     }
 
+    @Test
+    void withdrawalQueuesAnInFlightAttachmentAfterItsLeaseAndPreventsReception() throws Exception {
+        clock.set(Instant.parse("2026-12-28T04:00:00Z"));
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        byte[] file = png();
+        doAnswer(call -> "feedback/" + call.getArgument(0) + "/" + call.getArgument(1) + "/" + call.getArgument(2))
+                .when(storage).key(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.anyInt());
+        CountDownLatch putStarted = new CountDownLatch(1);
+        CountDownLatch finishPut = new CountDownLatch(1);
+        doAnswer(call -> {
+            putStarted.countDown();
+            assertThat(finishPut.await(10, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(storage).upload(anyString(), eq("image/png"), any());
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var submission = executor.submit(() -> mvc.perform(authenticated(member, request(id, "탈퇴 중 제출", file)))
+                    .andExpect(status().isUnauthorized()).andReturn());
+            try {
+                assertThat(putStarted.await(10, TimeUnit.SECONDS)).isTrue();
+                var lease = jdbc.queryForObject("SELECT lease_until FROM feedback_upload_attempts", LocalDateTime.class);
+                mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + member.token()))
+                        .andExpect(status().isNoContent());
+                assertThat(jdbc.queryForObject("""
+                        SELECT cleanup_after FROM feedback_upload_attempts WHERE state='PURGE_PENDING'
+                        """, LocalDateTime.class)).isEqualTo(lease.plusMinutes(10));
+            } finally {
+                finishPut.countDown();
+            }
+            submission.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("HIDDEN");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_daily_quotas", Integer.class)).isZero();
+    }
+
     private Login login() throws Exception {
         var response = mvc.perform(post("/api/auth/login")).andExpect(status().isOk()).andReturn();
         var data = mapper.readTree(response.getResponse().getContentAsString()).path("data");
@@ -199,16 +279,20 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
 
     private MockMultipartHttpServletRequestBuilder request(final String id, final String content,
                                                            final byte[]... screenshots) throws Exception {
-        var metadata = new MockPart("feedback", mapper.writeValueAsString(Map.of(
-                "submissionId", id, "type", "BUG", "content", content)).getBytes(StandardCharsets.UTF_8));
-        metadata.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-        var request = multipart(PATH).part(metadata);
+        var request = multipart(PATH).part(metadata(mapper.writeValueAsString(
+                Map.of("submissionId", id, "type", "BUG", "content", content))));
         for (byte[] file : screenshots) {
             var screenshot = new MockPart("screenshots", "sample.png", file);
             screenshot.getHeaders().setContentType(MediaType.IMAGE_PNG);
             request.part(screenshot);
         }
         return request;
+    }
+
+    private MockPart metadata(final String json) {
+        var part = new MockPart("feedback", json.getBytes(StandardCharsets.UTF_8));
+        part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        return part;
     }
 
     private MockMultipartHttpServletRequestBuilder authenticated(final Login member,

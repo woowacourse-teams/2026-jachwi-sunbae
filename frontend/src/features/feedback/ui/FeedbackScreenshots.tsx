@@ -8,11 +8,9 @@ import { Button } from '@/shared/ui/button/Button';
 import Icon from '@/shared/ui/icon/Icon';
 import IconButton from '@/shared/ui/icon-button/IconButton';
 
-import { getScreenshotSelectionError, MAX_SCREENSHOTS, screenshotTypes } from '../model/feedback';
+import { getScreenshotSelectionError, MAX_SCREENSHOTS, type Screenshot, screenshotTypes } from '../model/feedback';
 
 import { dialog } from '@/shared/ui/confirm-dialog/ConfirmDialog.styles';
-
-export type Screenshot = { key: number; file: File };
 
 type Props = {
   screenshots: readonly Screenshot[];

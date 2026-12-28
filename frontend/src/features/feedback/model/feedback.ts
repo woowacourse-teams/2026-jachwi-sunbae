@@ -7,6 +7,8 @@ export const feedbackTypes = [
 
 export type FeedbackType = (typeof feedbackTypes)[number]['value'];
 
+export type Screenshot = { key: number; file: File };
+
 export type FeedbackDraft = {
   type: FeedbackType;
   content: string;

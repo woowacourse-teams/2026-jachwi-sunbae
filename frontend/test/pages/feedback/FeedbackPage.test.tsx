@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FeedbackPage from '@/pages/feedback/FeedbackPage';
 import { ApiError } from '@/features/auth/api/apiClient';
 import { submitFeedback } from '@/features/feedback/api/submitFeedback';
+import { FeedbackSessionProvider } from '@/features/feedback/model/FeedbackSessionContext';
 import { PublicConfigProvider } from '@/shared/config/PublicConfigContext';
 
 vi.mock('@/features/auth/api/useCurrentMember', () => ({ useMember: () => ({ memberId: 17 }) }));
@@ -13,14 +14,19 @@ vi.mock('@/features/feedback/api/submitFeedback', () => ({ submitFeedback: vi.fn
 
 const receipt = { feedbackId: 12, receivedAt: '2026-12-28T07:00:00Z' };
 
-const openPage = () =>
-  render(
-    <PublicConfigProvider config={{ apiBaseUrl: 'https://api.example.test' }}>
-      <MemoryRouter initialEntries={['/me/feedback']}>
-        <FeedbackPage />
-      </MemoryRouter>
-    </PublicConfigProvider>,
-  );
+const pageInLayout = (layout = 'mobile') => (
+  <PublicConfigProvider config={{ apiBaseUrl: 'https://api.example.test' }}>
+    <MemoryRouter initialEntries={['/me/feedback']}>
+      <FeedbackSessionProvider enabled>
+        <div key={layout}>
+          <FeedbackPage />
+        </div>
+      </FeedbackSessionProvider>
+    </MemoryRouter>
+  </PublicConfigProvider>
+);
+
+const openPage = () => render(pageInLayout());
 
 describe('의견 보내기 화면', () => {
   beforeEach(() => {
@@ -68,6 +74,40 @@ describe('의견 보내기 화면', () => {
     expect(first).toMatchObject({ type: 'BUG', content: '원래 의견', screenshots: [screenshot] });
     expect(second).toEqual(first);
     expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
+  });
+
+  it('레이아웃이 교체되거나 제출 중에 폼이 다시 그려져도 같은 작성 세션을 유지한다', async () => {
+    const user = userEvent.setup();
+    const { rerender } = openPage();
+    const screenshot = new File(['capture'], 'layout.png', { type: 'image/png' });
+    await user.click(screen.getByRole('radio', { name: '불편 사항' }));
+    await user.type(screen.getByRole('textbox', { name: '내용' }), '레이아웃 변경 중 유지할 의견');
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [screenshot] } });
+
+    rerender(pageInLayout('desktop'));
+    expect(screen.getByRole('radio', { name: '불편 사항' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('레이아웃 변경 중 유지할 의견');
+    expect(screen.getByText('layout.png')).toBeVisible();
+
+    let finish: (result: typeof receipt) => void = () => {
+      throw new Error('접수 요청이 시작되지 않았습니다.');
+    };
+    vi.mocked(submitFeedback).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+    const request = vi.mocked(submitFeedback).mock.calls[0];
+    expect(request?.[2].screenshots).toEqual([screenshot]);
+
+    rerender(pageInLayout('mobile'));
+    expect(request?.[3].aborted).toBe(false);
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveAttribute('readonly');
+    await act(async () => finish(receipt));
+    expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
+    expect(submitFeedback).toHaveBeenCalledOnce();
   });
 
   it('미리보기를 닫고 첨부를 제거하면 메모리 주소를 해제하고 제거한 파일은 전송하지 않는다', async () => {

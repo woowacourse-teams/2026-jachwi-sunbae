@@ -86,11 +86,7 @@ record FeedbackImage(String mediaType, byte[] bytes) {
             try {
                 reader.setInput(stream, false, true);
                 String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-                if (!List.of("jpeg", "png", "webp").contains(format)
-                        || (format.equals("jpeg") && (bytes.length < 4
-                        || bytes[bytes.length - 2] != (byte) 0xff || bytes[bytes.length - 1] != (byte) 0xd9))
-                        || (format.equals("png") && !validChunks(bytes, true))
-                        || (format.equals("webp") && !validChunks(bytes, false))) {
+                if (!validContainer(bytes, format)) {
                     throw invalid(index);
                 }
                 int width = reader.getWidth(0);
@@ -113,33 +109,56 @@ record FeedbackImage(String mediaType, byte[] bytes) {
         }
     }
 
+    private static boolean validContainer(final byte[] bytes, final String format) {
+        return switch (format) {
+            case "jpeg" -> bytes.length >= 4 && bytes[bytes.length - 2] == (byte) 0xff
+                    && bytes[bytes.length - 1] == (byte) 0xd9;
+            case "png" -> validStaticPng(bytes);
+            case "webp" -> validStaticWebp(bytes);
+            default -> false;
+        };
+    }
+
     // 일부 reader는 첫 프레임만 반환한다. 컨테이너의 애니메이션 표시를 읽어 정적 파일만 허용한다.
-    private static boolean validChunks(final byte[] bytes, final boolean png) {
-        if (!png && (bytes.length < 12 || uint32(bytes, 4, false) + 8 != bytes.length)) {
-            return false;
-        }
-        int offset = png ? 8 : 12;
-        while (offset <= bytes.length - (png ? 12 : 8)) {
-            long length = uint32(bytes, png ? offset : offset + 4, png);
-            int type = png ? offset + 4 : offset;
-            long next = offset + length + (png ? 12 : 8 + length % 2);
-            if (next > bytes.length) {
+    private static boolean validStaticPng(final byte[] bytes) {
+        int offset = 8;
+        while (offset <= bytes.length - 12) {
+            long length = uint32(bytes, offset, true);
+            int type = offset + 4;
+            long next = offset + length + 12;
+            if (next > bytes.length || !validPngChecksum(bytes, type, (int) length)) {
                 return false;
             }
-            if (png && !validPngChecksum(bytes, type, (int) length)) {
-                return false;
-            }
-            if (png && chunk(bytes, type, "IEND")) {
+            if (chunk(bytes, type, "IEND")) {
                 return length == 0 && next == bytes.length;
             }
-            if (png && (chunk(bytes, type, "acTL") || chunk(bytes, type, "fcTL") || chunk(bytes, type, "fdAT"))
-                    || !png && (chunk(bytes, type, "ANIM") || chunk(bytes, type, "ANMF")
-                    || (chunk(bytes, type, "VP8X") && length > 0 && (bytes[offset + 8] & 2) != 0))) {
+            if (chunk(bytes, type, "acTL") || chunk(bytes, type, "fcTL") || chunk(bytes, type, "fdAT")) {
                 return false;
             }
             offset = (int) next;
         }
-        return !png && offset == bytes.length;
+        return false;
+    }
+
+    private static boolean validStaticWebp(final byte[] bytes) {
+        if (bytes.length < 12 || uint32(bytes, 4, false) + 8 != bytes.length) {
+            return false;
+        }
+        int offset = 12;
+        while (offset <= bytes.length - 8) {
+            long length = uint32(bytes, offset + 4, false);
+            long next = offset + length + 8 + length % 2;
+            if (next > bytes.length || isAnimatedWebpChunk(bytes, offset, length)) {
+                return false;
+            }
+            offset = (int) next;
+        }
+        return offset == bytes.length;
+    }
+
+    private static boolean isAnimatedWebpChunk(final byte[] bytes, final int offset, final long length) {
+        return chunk(bytes, offset, "ANIM") || chunk(bytes, offset, "ANMF")
+                || (chunk(bytes, offset, "VP8X") && length > 0 && (bytes[offset + 8] & 2) != 0);
     }
 
     private static long uint32(final byte[] bytes, final int offset, final boolean bigEndian) {

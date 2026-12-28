@@ -7,6 +7,7 @@ import useRecordsView from '@/pages/design-records/hooks/useRecordsView';
 import { RecordsMapProvider } from '@/pages/design-records/RecordsMapProvider';
 import { FIRST_PROMPT_ENTRY_STATE } from '@/pages/neighborhood-preview/model/firstPromptEntry';
 import NeighborhoodPreviewPage from '@/pages/neighborhood-preview/NeighborhoodPreviewPage';
+import { FeedbackSessionProvider } from '@/features/feedback/model/FeedbackSessionContext';
 import { FacilityFocusProvider } from '@/features/map/hooks/useFacilityFocus';
 import {
   MapCanvasMode,
@@ -153,7 +154,7 @@ const UnifiedMapPage = () => {
             : undefined,
         }
       : null;
-  return (
+  const map = (
     <FacilityFocusProvider>
       <RecordsMapProvider startsWithMapView={startsWithMapView}>
         <SharedMapCanvasProvider
@@ -228,6 +229,7 @@ const UnifiedMapPage = () => {
       </RecordsMapProvider>
     </FacilityFocusProvider>
   );
+  return <FeedbackSessionProvider enabled={isFeedback}>{map}</FeedbackSessionProvider>;
 };
 const styles = {
   checklistPanel: css`
