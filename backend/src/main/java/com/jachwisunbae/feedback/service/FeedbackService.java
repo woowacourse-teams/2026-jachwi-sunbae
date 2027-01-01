@@ -1,7 +1,6 @@
 package com.jachwisunbae.feedback.service;
 
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.ACCESS_TOKEN_INVALID;
-import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_DAILY_LIMIT_EXCEEDED;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_NOT_AVAILABLE;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_REQUEST_LIMIT_EXCEEDED;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
@@ -21,7 +20,6 @@ import com.jachwisunbae.member.repository.MemberRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -37,9 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class FeedbackService {
 
-    private static final int DAILY_LIMIT = 5;
     private static final int RETENTION_DAYS = 180;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(3);
 
     private final FeedbackRepository feedbacks;
@@ -84,7 +80,6 @@ public class FeedbackService {
             }
         }
 
-        checkQuota(memberId, now);
         long id = existing.map(FeedbackSubmission::id)
                 .orElseGet(() -> insert(memberId, command.submissionId(), fingerprint, now));
         if (command.screenshots().isEmpty()) {
@@ -102,9 +97,7 @@ public class FeedbackService {
             uploadFiles(command.screenshots(), upload);
             return transactions.execute(tx -> {
                 lockMember(memberId);
-                LocalDateTime now = now();
-                checkQuota(memberId, now);
-                var receipt = receive(upload.id(), upload.number(), command.feedback(), now);
+                var receipt = receive(upload.id(), upload.number(), command.feedback(), now());
                 attachments.keep(upload.id(), upload.number());
                 return receipt;
             });
@@ -161,16 +154,6 @@ public class FeedbackService {
             return feedbacks.insert(memberId, submissionId, fingerprint, now);
         } catch (DuplicateKeyException exception) {
             throw new ResourceNotFoundException(FEEDBACK_NOT_AVAILABLE, "접수 가능한 의견을 찾을 수 없습니다.");
-        }
-    }
-
-    private void checkQuota(final long memberId, final LocalDateTime now) {
-        var today = now.atOffset(ZoneOffset.UTC).atZoneSameInstant(SEOUL).toLocalDate();
-        LocalDateTime start = today.atStartOfDay(SEOUL).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        LocalDateTime end = start.plusDays(1);
-        if (feedbacks.countReceived(memberId, start, end) >= DAILY_LIMIT) {
-            long retryAfter = Duration.between(now.truncatedTo(ChronoUnit.SECONDS), end).toSeconds();
-            throw new RateLimitExceededException(FEEDBACK_DAILY_LIMIT_EXCEEDED, "일일 의견 접수 한도 초과", retryAfter);
         }
     }
 

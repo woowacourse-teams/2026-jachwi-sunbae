@@ -24,7 +24,6 @@ CREATE TABLE feedback (
         OR (status = 'HIDDEN' AND request_fingerprint IS NULL AND category IS NULL AND content IS NULL
             AND expires_at IS NULL AND upload_until IS NULL)
     ),
-    INDEX ix_feedback_daily (member_id, received_at),
     INDEX ix_feedback_expiration (expires_at, id),
     INDEX ix_feedback_status (status, updated_at, id),
     INDEX ix_feedback_recent (received_at DESC, id DESC)

@@ -78,28 +78,28 @@ describe('의견 보내기 화면', () => {
     expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
   });
 
-  it.each(['FEEDBACK_DAILY_LIMIT_EXCEEDED', 'FEEDBACK_REQUEST_LIMIT_EXCEEDED'])(
-    '%s로 거절된 초안은 편집할 수 있고 수정하면 새 ID를 사용한다',
-    async (code) => {
-      const user = userEvent.setup();
-      openPage();
-      vi.mocked(submitFeedback)
-        .mockRejectedValueOnce(new ApiError({ kind: 'server', code, status: 429 }))
-        .mockResolvedValueOnce(receipt);
-      await user.click(screen.getByRole('radio', { name: '기타' }));
-      const content = screen.getByRole('textbox', { name: '내용' });
-      await user.type(content, '수정 전');
-      await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+  it('첫 요청이 제한되면 대기 시간을 안내하고 초안을 수정하면 새 ID를 사용한다', async () => {
+    const user = userEvent.setup();
+    openPage();
+    vi.mocked(submitFeedback)
+      .mockRejectedValueOnce(
+        new ApiError({ kind: 'server', code: 'FEEDBACK_REQUEST_LIMIT_EXCEEDED', status: 429, retryAfterSeconds: 5 }),
+      )
+      .mockResolvedValueOnce(receipt);
+    await user.click(screen.getByRole('radio', { name: '기타' }));
+    const content = screen.getByRole('textbox', { name: '내용' });
+    await user.type(content, '수정 전');
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
 
-      expect(content).not.toHaveAttribute('readonly');
-      await user.clear(content);
-      await user.type(content, '수정 후');
-      await user.click(screen.getByRole('button', { name: '의견 보내기' }));
-      const [first, second] = vi.mocked(submitFeedback).mock.calls;
-      expect(second?.[2].content).toBe('수정 후');
-      expect(second?.[2].submissionId).not.toBe(first?.[2].submissionId);
-    },
-  );
+    expect(await screen.findByText('5초 후에 다시 보낼 수 있어요.')).toBeVisible();
+    expect(content).not.toHaveAttribute('readonly');
+    await user.clear(content);
+    await user.type(content, '수정 후');
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+    const [first, second] = vi.mocked(submitFeedback).mock.calls;
+    expect(second?.[2].content).toBe('수정 후');
+    expect(second?.[2].submissionId).not.toBe(first?.[2].submissionId);
+  });
 
   it('응답 유실 뒤 재시도가 요청 제한에 걸려도 같은 제출을 유지한다', async () => {
     const user = userEvent.setup();

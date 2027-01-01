@@ -39,12 +39,6 @@ public class FeedbackRepository {
                 rs.getObject("expires_at", LocalDateTime.class)), submissionId).stream().findFirst();
     }
 
-    public int countReceived(final long memberId, final LocalDateTime from, final LocalDateTime until) {
-        return jdbc.queryForObject("""
-                SELECT COUNT(*) FROM feedback WHERE member_id = ? AND received_at >= ? AND received_at < ?
-                """, Integer.class, memberId, from, until);
-    }
-
     public long insert(final long memberId, final String submissionId, final byte[] fingerprint, final LocalDateTime now) {
         var key = new GeneratedKeyHolder();
         jdbc.update(connection -> {

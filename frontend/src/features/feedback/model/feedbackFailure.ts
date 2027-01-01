@@ -25,8 +25,6 @@ const repair = (fields: readonly string[]): FailureNotice => ({
 });
 
 const describeFailure = (error: unknown, previous: FailureNotice | null): FailureNotice => {
-  // 재시도가 요청 제한에 걸려도 이전 전송의 접수 여부는 여전히 알 수 없다.
-  const limitKind = previous?.kind === 'retry' ? 'retry' : 'limited';
   if (error instanceof ApiError) {
     if (error.kind === 'authentication-ended' || error.status === 401)
       return {
@@ -39,12 +37,6 @@ const describeFailure = (error: unknown, previous: FailureNotice | null): Failur
       case 'FEEDBACK_INVALID_INPUT':
       case 'FEEDBACK_INVALID_ATTACHMENT':
         return repair(error.invalidFields.length > 0 ? error.invalidFields : ['feedback']);
-      case 'FEEDBACK_DAILY_LIMIT_EXCEEDED':
-        return {
-          title: '오늘 보낼 수 있는 의견을 모두 보냈어요',
-          description: '작성한 내용과 첨부는 남아 있어요. 한국 시간으로 자정 이후에 다시 보내 주세요.',
-          kind: limitKind,
-        };
       case 'FEEDBACK_REQUEST_LIMIT_EXCEEDED':
         return {
           title: '잠시 후 다시 보내 주세요',
@@ -52,7 +44,8 @@ const describeFailure = (error: unknown, previous: FailureNotice | null): Failur
             error.retryAfterSeconds === null
               ? '요청이 많아 지금은 보낼 수 없어요.'
               : `${error.retryAfterSeconds}초 후에 다시 보낼 수 있어요.`,
-          kind: limitKind,
+          // 재시도가 요청 제한에 걸려도 이전 전송의 접수 여부는 여전히 알 수 없다.
+          kind: previous?.kind === 'retry' ? 'retry' : 'limited',
         };
       case 'FEEDBACK_SUBMISSION_IN_PROGRESS':
         return {

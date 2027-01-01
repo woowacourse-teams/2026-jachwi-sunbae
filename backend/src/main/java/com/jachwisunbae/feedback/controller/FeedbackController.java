@@ -42,7 +42,7 @@ public class FeedbackController {
     )
     @Operation(summary = "사용자 의견 접수",
             description = "익명 회원도 의견과 스크린샷을 보낼 수 있습니다. 입력·첨부 오류는 400, 인증 실패는 401, "
-                    + "접수 기록을 이용할 수 없으면 404, 한도 초과는 429(Retry-After), 저장 실패는 500을 반환합니다.")
+                    + "접수 기록을 이용할 수 없으면 404, 요청 제한은 429(Retry-After), 저장 실패는 500을 반환합니다.")
     @RequestBody(required = true, content = @Content(
             mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
             schema = @Schema(implementation = FeedbackSubmissionRequest.class),

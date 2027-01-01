@@ -249,9 +249,8 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("동시 업로드는 한 번만 허용하고 한국 시간 자정에 한도를 초기화한다")
-    void reservesOneConcurrentAttemptAndAppliesDailyLimitAtSeoulMidnight() throws Exception {
-        clock.set(Instant.parse("2026-12-28T14:59:59Z"));
+    @DisplayName("같은 의견의 동시 업로드를 막고 완료 후 재전송해도 파일을 한 번만 저장한다")
+    void uploadsOnceForConcurrentAndReplayedRequests() throws Exception {
         var member = login();
         String id = UUID.randomUUID().toString();
         byte[] file = png();
@@ -278,20 +277,8 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
             }
             first.get(10, TimeUnit.SECONDS);
         }
-        for (int i = 0; i < 4; i++) {
-            mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "한도 시험")))
-                    .andExpect(status().isCreated());
-        }
-        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "초과"))
-                        .header(HttpHeaders.ORIGIN, "http://localhost:3000"))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("FEEDBACK_DAILY_LIMIT_EXCEEDED"))
-                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Request-Id, Retry-After"))
-                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
         mvc.perform(authenticated(member, request(id, "동시 접수", file))).andExpect(status().isOk());
-        clock.advance(Duration.ofSeconds(2));
-        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "새 날짜")))
-                .andExpect(status().isCreated());
+        assertThat(receivedCount()).isOne();
         verify(storage).upload(anyString(), eq("image/png"), any());
     }
 
@@ -333,31 +320,52 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("마지막 한 건을 동시에 접수해도 한국 시간 기준 하루 다섯 건까지만 저장한다")
-    void countsOnlyFiveReceiptsForConcurrentRequests() throws Exception {
+    @DisplayName("같은 날 같은 회원이 다섯 건을 접수한 뒤에도 첨부 유무와 관계없이 새 의견을 접수한다")
+    void acceptsFurtherSubmissionsWithAndWithoutAttachmentsOnTheSameDay() throws Exception {
         var member = login();
-        for (int i = 0; i < 4; i++) {
-            mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "기존 의견")))
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "기존 의견 " + i)))
                     .andExpect(status().isCreated());
         }
-        CountDownLatch start = new CountDownLatch(1);
-        Callable<Integer> submit = () -> {
-            assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
-            return mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "마지막 의견")))
-                    .andReturn().getResponse().getStatus();
-        };
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(submit);
-            var second = executor.submit(submit);
-            start.countDown();
-            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(201, 429);
-        }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback", Integer.class)).isEqualTo(5);
+
+        stubStorageKeys();
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "첨부 의견", png())))
+                .andExpect(status().isCreated());
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "추가 의견")))
+                .andExpect(status().isCreated());
+
+        assertThat(receivedCount()).isEqualTo(7);
+        verify(storage).upload(anyString(), eq("image/png"), any());
     }
 
     @Test
-    @DisplayName("계정 통합 시 의견과 한도를 이전하고 탈퇴 시 첨부 삭제를 예약한다")
+    @DisplayName("같은 IP에서 1분 동안 60번 요청하면 다음 요청은 거절하고 재시도 시간을 안내한다")
+    void limitsRequestsPerIpAndExposesRetryAfter() throws Exception {
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        String clientIp = "192.0.2.10";
+        mvc.perform(authenticated(member, request(id, "의견")).header("X-Real-IP", clientIp))
+                .andExpect(status().isCreated());
+        for (int i = 1; i < 60; i++) {
+            mvc.perform(authenticated(member, request(id, "의견")).header("X-Real-IP", clientIp))
+                    .andExpect(status().isOk());
+        }
+
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "추가 의견"))
+                        .header("X-Real-IP", clientIp)
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("FEEDBACK_REQUEST_LIMIT_EXCEEDED"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Request-Id, Retry-After"))
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+        assertThat(receivedCount()).isOne();
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "다른 IP에서 보낸 의견"))
+                        .header("X-Real-IP", "192.0.2.11"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("계정 통합 시 접수한 의견을 이전하고 탈퇴 시 첨부 삭제를 예약한다")
     void transfersCompletedFeedbackAndHidesItWhenTargetMemberWithdraws() throws Exception {
         var source = login();
         var target = login();
@@ -373,19 +381,13 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         });
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE member_id = ?", Integer.class, target.id()))
                 .isEqualTo(2);
-        for (int i = 0; i < 3; i++) {
-            mvc.perform(authenticated(target, request(UUID.randomUUID().toString(), "통합 후 접수")))
-                    .andExpect(status().isCreated());
-        }
-        mvc.perform(authenticated(target, request(UUID.randomUUID().toString(), "통합한 회원의 한도")))
-                .andExpect(status().isTooManyRequests());
         mvc.perform(authenticated(target, request(id, "병합 전에 접수한 의견", file))).andExpect(status().isOk());
         mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + target.token()))
                 .andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM feedback
                 WHERE status='HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
-                """, Integer.class)).isEqualTo(5);
+                """, Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM feedback_attachment WHERE cleanup_after IS NOT NULL
                 """, Integer.class)).isOne();
