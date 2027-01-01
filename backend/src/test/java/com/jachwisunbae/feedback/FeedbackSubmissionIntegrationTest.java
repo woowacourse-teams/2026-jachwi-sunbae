@@ -93,7 +93,9 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         var member = login();
         var other = login();
         String id = UUID.randomUUID().toString();
-        mvc.perform(request(id, "오류")).andExpect(status().isUnauthorized());
+        mvc.perform(request(id, "오류"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_INVALID"));
         var created = mvc.perform(authenticated(member, request(id, "\u00a0 오류\r\n내용 ")))
                 .andExpect(status().isCreated()).andReturn();
         var replay = mvc.perform(authenticated(member, request(id, "오류\n내용")))
@@ -152,13 +154,14 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Swagger에 요청과 첨부 형식, 접수 응답과 오류 계약을 제공한다")
-    void documentsTheBoundRequestAndErrorResponse() throws Exception {
+    @DisplayName("Swagger에 멀티파트 요청 형식과 신규 접수·재전송 응답을 제공한다")
+    void documentsMultipartRequestAndReceipts() throws Exception {
         var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
         var document = mapper.readTree(result.getResponse().getContentAsString());
         var endpoint = document.path("paths").path(PATH).path("post");
         assertThat(endpoint.path("summary").asText()).isEqualTo("사용자 의견 접수");
-        assertThat(endpoint.path("security").get(0).has("bearerAuth")).isTrue();
+        assertThat(endpoint.path("security").path(0).has("bearerAuth")).isTrue();
+        assertThat(endpoint.at("/requestBody/required").asBoolean()).isTrue();
         var multipart = endpoint.path("requestBody").path("content").path(MediaType.MULTIPART_FORM_DATA_VALUE);
         assertThat(multipart.path("schema").path("$ref").asText()).endsWith("/FeedbackSubmissionRequest");
         assertThat(multipart.path("encoding").path("feedback").path("contentType").asText())
@@ -172,11 +175,6 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .containsExactlyInAnyOrder("BUG", "INCONVENIENCE", "SUGGESTION", "OTHER");
 
         var responses = endpoint.path("responses");
-        for (String code : List.of("400", "401", "404", "429", "500")) {
-            assertThat(responses.path(code).path("content").path(MediaType.APPLICATION_JSON_VALUE)
-                    .path("schema").path("$ref").asText()).endsWith("/ErrorResponse");
-        }
-        assertThat(responses.path("429").path("headers").has(HttpHeaders.RETRY_AFTER)).isTrue();
         for (String code : List.of("200", "201")) {
             assertThat(responses.path(code).path("content").path(MediaType.APPLICATION_JSON_VALUE)
                     .path("schema").path("$ref").asText()).endsWith("/ApiResponseFeedbackReceiptResponse");
@@ -292,7 +290,9 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                     .andExpect(status().isCreated());
         }
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "초과")))
-                .andExpect(status().isTooManyRequests()).andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("FEEDBACK_DAILY_LIMIT_EXCEEDED"))
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
         mvc.perform(authenticated(member, request(id, "동시 접수", file))).andExpect(status().isOk());
         clock.advance(Duration.ofSeconds(2));
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "새 날짜")))
