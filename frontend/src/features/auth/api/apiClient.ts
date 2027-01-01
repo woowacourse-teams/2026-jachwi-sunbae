@@ -71,6 +71,7 @@ type ApiRequestOptions<T> = {
   nonSessionUnauthorizedCodes?: readonly string[];
   /** 비동기 기기 권한 확인 중 회원이 바뀌면 새 회원에게 이전 동의를 적용하지 않는다. */
   expectedMemberId?: number;
+  reportUnexpectedError?: boolean;
   parseData: (value: unknown) => T;
 };
 
@@ -654,7 +655,8 @@ export const apiRequest = async <T>(options: ApiRequestOptions<T>): Promise<T> =
   try {
     return await apiRequestInternal(options);
   } catch (error) {
-    captureUnexpectedApiError({ error, path: options.path, method: options.method ?? 'GET' });
+    if (options.reportUnexpectedError !== false)
+      captureUnexpectedApiError({ error, path: options.path, method: options.method ?? 'GET' });
     throw error;
   }
 };

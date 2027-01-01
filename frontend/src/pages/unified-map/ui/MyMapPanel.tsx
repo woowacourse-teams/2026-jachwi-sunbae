@@ -6,8 +6,11 @@ import { formatAppVersionLabel } from '@/pages/my/lib/appVersionLabel';
 import MyPageContent from '@/pages/my/ui/MyPageContent';
 import { useMember } from '@/features/auth/api/useCurrentMember';
 import { usePublicConfig } from '@/shared/config/PublicConfigContext';
+import { MY_FEEDBACK_PATH } from '@/shared/lib/navigation/appPaths';
 import AreaSkeleton from '@/shared/ui/area-skeleton/AreaSkeleton';
+import { ButtonLink } from '@/shared/ui/button/Button';
 import DetailHeader from '@/shared/ui/detail-header/DetailHeader';
+import Icon from '@/shared/ui/icon/Icon';
 
 import * as myStyles from '@/pages/my/MyPage.styles';
 
@@ -16,7 +19,19 @@ const MyMapPanelContent = ({ onClose }: { onClose: () => void }) => {
   const config = usePublicConfig();
   return (
     <section className={`${myStyles.page} ${styles.panel}`} aria-label="목록 안의 마이페이지">
-      <DetailHeader title="마이페이지" backLabel="목록으로 돌아가기" onBack={onClose} hasBackButton={false} />
+      <DetailHeader
+        title="마이페이지"
+        backLabel="목록으로 돌아가기"
+        onBack={onClose}
+        hasBackButton={false}
+        endSlot={
+          <ButtonLink variant="text" className={styles.feedback} to={MY_FEEDBACK_PATH}>
+            <Icon name="inbox" size={16} />
+            의견 보내기
+            <Icon name="chevron-right" size={13} />
+          </ButtonLink>
+        }
+      />
       <MyPageContent />
       <HomeFooter className={styles.siteFooter} />
       <footer className={`${myStyles.footer} ${styles.version}`}>{formatAppVersionLabel(config)}</footer>
@@ -30,6 +45,38 @@ const MyMapPanel = ({ onClose }: { onClose: () => void }) => (
 );
 /* 제목줄, 본문, 푸터가 모두 --my-gutter 한 값으로 좌우 끝을 맞춘다. 자식은 가로 여백을 따로 주지 않는다. */
 const styles = {
+  feedback: css`
+    label: MyMapPanel-feedback;
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    white-space: nowrap;
+
+    && {
+      padding: 0 0.55rem;
+      color: var(--color-memo-like-ink);
+      font-size: 0.75rem;
+    }
+
+    & > span {
+      gap: 0.3rem;
+    }
+
+    /* 배경은 32px짜리 보조 버튼처럼 보이고, 링크는 공용 텍스트 버튼의 44px 높이를 쓴다. */
+    &::before {
+      position: absolute;
+      z-index: -1;
+      inset: calc(0.375rem - 1px) -1px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--color-brand-blue) 14%, var(--color-surface));
+      content: '';
+    }
+
+    &:hover::before {
+      background: color-mix(in srgb, var(--color-brand-blue) 23%, var(--color-surface));
+    }
+  `,
+
   siteFooter: css`
     label: MyMapPanel-siteFooter;
     padding-inline: 0;

@@ -21,6 +21,7 @@ export const propertyChecklistCreatePath = (propertyId: number) =>
   `${CHECKLIST_CREATE_PATH}?${CHECKLIST_PROPERTY_ID_PARAM}=${propertyId}`;
 export const checklistDetailPath = (checklistId: number) => `${CHECKLISTS_PATH}/${checklistId}`;
 export const MY_PATH = '/me';
+export const MY_FEEDBACK_PATH = `${MY_PATH}/feedback`;
 export const MY_ALIAS_PATH = '/my';
 export const COMPARE_PATH = '/compare';
 /** 휴대폰 지도에서 주소를 찾는 검색 화면. 고른 주소는 기록 지도로 넘겨 그 자리로 옮긴다. */

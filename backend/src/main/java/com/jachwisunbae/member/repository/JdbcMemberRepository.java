@@ -61,6 +61,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void mergeOwnedData(Long source, Long target, LocalDateTime mergedAt) {
+        jdbcTemplate.update("UPDATE feedback SET member_id = ? WHERE member_id = ?", target, source);
         // 사진의 복합 외래키는 매물 소유권 변경을 따라간다.
         jdbcTemplate.update("UPDATE properties SET member_id = ? WHERE member_id = ?", target, source);
         jdbcTemplate.update("UPDATE user_checklists SET member_id = ? WHERE member_id = ?", target, source);
@@ -118,6 +119,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void deleteOwnedData(final Long memberId, final LocalDateTime deletedAt) {
+        jdbcTemplate.update("DELETE FROM feedback WHERE member_id = ?", memberId);
         jdbcTemplate.update("""
                 UPDATE property_photos
                 SET deleted_at = ?

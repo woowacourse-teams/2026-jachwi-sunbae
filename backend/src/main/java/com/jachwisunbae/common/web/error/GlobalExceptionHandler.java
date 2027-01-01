@@ -14,6 +14,7 @@ import com.jachwisunbae.common.exception.server.ServerException;
 import com.jachwisunbae.common.exception.server.ServiceUnavailableException;
 import com.jachwisunbae.common.exception.server.UpstreamServiceException;
 import com.jachwisunbae.common.observability.RequestLoggingFilter;
+import com.jachwisunbae.common.web.ApiRequestPath;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -46,11 +47,12 @@ public class GlobalExceptionHandler {
             final JachwiException exception,
             final HttpServletRequest request) {
         HttpStatus status = statusOf(exception);
-        if (status.is5xxServerError()) {
-            RequestLoggingFilter.recordHandledServerError(request, exception);
+        ErrorCode code = exception.getErrorCode();
+        logJachwiException(exception, status, request);
+        if (exception instanceof InvalidInputException invalid && invalid.getField() != null) {
+            return response(status, code, List.of(new FieldErrorResponse(invalid.getField(), code.publicMessage())));
         }
-        logJachwiException(exception, status);
-        return response(status, exception.getErrorCode());
+        return response(status, code);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -142,6 +144,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpectedException(
             final Exception exception,
             final HttpServletRequest request) {
+        if (ApiRequestPath.isFeedback(request)) {
+            log.error("Unexpected feedback error: type={}", exception.getClass().getSimpleName());
+            return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
+        }
         RequestLoggingFilter.recordHandledServerError(request, exception);
         log.error("Unexpected server error: type={}", exception.getClass().getSimpleName(), exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
@@ -196,7 +202,15 @@ public class GlobalExceptionHandler {
     }
 
     // 서버가 고쳐야 하는 실패만 Stack Trace와 함께 ERROR로 남긴다.
-    private void logJachwiException(final JachwiException exception, final HttpStatus status) {
+    private void logJachwiException(final JachwiException exception, final HttpStatus status,
+                                    final HttpServletRequest request) {
+        // 의견에는 요청 본문이나 저장소 키가 예외 원인에 포함될 수 있다.
+        if (ApiRequestPath.isFeedback(request)) {
+            return;
+        }
+        if (status.is5xxServerError()) {
+            RequestLoggingFilter.recordHandledServerError(request, exception);
+        }
         String message = "{}: code={}, status={}, debugMessage={}";
         String type = exception.getClass().getSimpleName();
         if (exception instanceof ServerException) {
