@@ -38,6 +38,7 @@ public class CorsConfig {
         feedback.setExposedHeaders(List.of(REQUEST_ID_HEADER, HttpHeaders.RETRY_AFTER));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/feedbacks", feedback);
+        source.registerCorsConfiguration("/api/admin/sessions", feedback);
         source.registerCorsConfiguration("/api/**", configuration);
 
         FilterRegistrationBean<CorsFilter> registration =

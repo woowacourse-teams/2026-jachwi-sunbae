@@ -36,7 +36,7 @@ describe('관리자 로그 폴링 수명', () => {
     vi.useFakeTimers();
     vi.mocked(api.createAdminLogQuery).mockResolvedValue(pending);
     vi.mocked(api.fetchAdminLogQuery).mockResolvedValue(pending);
-    const { result } = renderHook(() => useAdminLogs('test-only-code', vi.fn()), { wrapper });
+    const { result } = renderHook(() => useAdminLogs(vi.fn()), { wrapper });
     await act(async () => {
       void result.current.search(filters);
     });
@@ -58,11 +58,11 @@ describe('관리자 로그 폴링 수명', () => {
   it('화면을 닫으면 대기 중인 폴링과 요청을 취소한다', async () => {
     vi.useFakeTimers();
     vi.mocked(api.createAdminLogQuery).mockResolvedValue(pending);
-    const { result, unmount } = renderHook(() => useAdminLogs('test-only-code', vi.fn()), { wrapper });
+    const { result, unmount } = renderHook(() => useAdminLogs(vi.fn()), { wrapper });
     await act(async () => {
       void result.current.search(filters);
     });
-    const signal = vi.mocked(api.createAdminLogQuery).mock.calls[0][3];
+    const signal = vi.mocked(api.createAdminLogQuery).mock.calls[0][2];
     unmount();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(75000);

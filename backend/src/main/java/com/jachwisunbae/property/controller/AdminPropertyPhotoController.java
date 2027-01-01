@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/admin/property-photos")
-@Tag(name = "Admin property photos", description = "Authorization: Admin <접속 코드>가 필요한 사진 운영 API")
+@Tag(name = "Admin property photos", description = "개인 관리자 세션과 허용 Origin이 필요한 사진 운영 API")
 public class AdminPropertyPhotoController {
 
     private final PropertyPhotoThumbnailBackfillService backfillService;

@@ -6,8 +6,8 @@ import type { AdminLogSearch } from '@/features/admin/api/adminLogsApi';
 import AdminLogs from './AdminLogs';
 import AdminPostHog from './AdminPostHog';
 
-type AdminErrorExplorerProps = { accessCode: string; onUnauthorized: () => void };
-const AdminErrorExplorer = ({ accessCode, onUnauthorized }: AdminErrorExplorerProps) => {
+type AdminErrorExplorerProps = { onUnauthorized: () => void };
+const AdminErrorExplorer = ({ onUnauthorized }: AdminErrorExplorerProps) => {
   const [tab, setTab] = useState<'cloudwatch' | 'posthog'>('cloudwatch');
   const [serverSearch, setServerSearch] = useState<AdminLogSearch | null>(null);
   return (
@@ -28,10 +28,9 @@ const AdminErrorExplorer = ({ accessCode, onUnauthorized }: AdminErrorExplorerPr
         </button>
       </nav>
       {tab === 'cloudwatch' ? (
-        <AdminLogs accessCode={accessCode} onUnauthorized={onUnauthorized} initialSearch={serverSearch} />
+        <AdminLogs onUnauthorized={onUnauthorized} initialSearch={serverSearch} />
       ) : (
         <AdminPostHog
-          accessCode={accessCode}
           onUnauthorized={onUnauthorized}
           onOpenServerLogs={(search) => {
             setServerSearch(search);

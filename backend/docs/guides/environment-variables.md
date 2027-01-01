@@ -121,13 +121,13 @@ Apple은 웹·네이티브 모두 연결할 때 인가 코드를 교환해 받�
 
 실제 비밀값은 `.env.example`, 애플리케이션 설정, 문서와 Git에 커밋하지 않는다.
 
-## 운영 관리자 접속 코드
+## 운영 관리자 세션
 
-`ADMIN_ACCESS_CODES`는 서버 전용 접속 코드 목록이다. 코드 10개를 쉼표로 구분해 `/etc/jachwi-sunbae/app.env`로 주입한다. 서버는 목록에 입력 코드가 있는지만 확인하며 빈 설정은 접속을 허용하지 않는다. 프론트는 탭 메모리의 코드를 Authorization 헤더로 전송한다. 자세한 동작은 [운영 관리자](../operations/admin.md)를 따른다.
+운영 관리자 ID와 개인 코드 해시는 Flyway V23 적용 후 DB에 등록한다. 관리자 쿠키의 `Secure`는 기본적으로 활성화되어 있다. HTTP 로컬 검증에 한해 `ADMIN_SESSION_COOKIE_SECURE=false`를 설정할 수 있다. 관리자 화면 Origin은 `CORS_ALLOWED_ORIGINS`에 등록한다. 계정 발급과 회수는 [운영 관리자](../operations/admin.md)를 따른다.
 
-## 운영 관리자 PostHog 오류 조회
+## 운영 관리자 PostHog 조회
 
-`POSTHOG_PERSONAL_API_KEY`는 관리자 페이지에서 PostHog 오류 이벤트를 조회하기 위한 서버 전용 개인 API 키다. PostHog 프로젝트 `579863`의 Query 읽기 권한이 필요하며, 이벤트 수집용 프로젝트 토큰과 구분한다.
+`POSTHOG_PERSONAL_API_KEY`는 관리자 페이지에서 PostHog 오류 이벤트와 행동 지표를 조회하기 위한 서버 전용 개인 API 키다. PostHog 프로젝트 `579863`의 Query 읽기 권한이 필요하며, 이벤트 수집용 프로젝트 토큰과 구분한다.
 
 운영에서는 `/etc/jachwi-sunbae/app.env`를 통해 주입한다. 프론트엔드 환경변수나 공개 설정에는 포함하지 않는다. 값이 비어 있으면 조회 API는 `503 ADMIN_POSTHOG_NOT_CONFIGURED`를 반환한다. 자세한 설정은 [운영 관리자의 조회용 API 키 설정](../operations/admin.md#조회용-api-키-설정)을 따른다.
 

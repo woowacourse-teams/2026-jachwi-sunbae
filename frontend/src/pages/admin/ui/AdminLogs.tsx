@@ -15,17 +15,17 @@ import AdminRequestDetail from './AdminRequestDetail';
 
 import * as styles from './AdminLogViewer.styles';
 
-type AdminLogsProps = { accessCode: string; onUnauthorized: () => void; initialSearch?: AdminLogSearch | null };
+type AdminLogsProps = { onUnauthorized: () => void; initialSearch?: AdminLogSearch | null };
 
-const AdminLogs = ({ accessCode, onUnauthorized, initialSearch }: AdminLogsProps) => {
+const AdminLogs = ({ onUnauthorized, initialSearch }: AdminLogsProps) => {
   const [filters, setFilters] = useState<AdminLogFilters>({
-    environment: initialSearch?.environment ?? 'dev',
-    period: initialSearch?.period ?? '1h',
+    environment: initialSearch?.environment ?? 'prod',
+    period: initialSearch?.period ?? '24h',
     status: 'all',
   });
   const [requestId, setRequestId] = useState(initialSearch?.requestId ?? '');
-  const list = useAdminLogs(accessCode, onUnauthorized);
-  const detail = useAdminLogs(accessCode, onUnauthorized);
+  const list = useAdminLogs(onUnauthorized);
+  const detail = useAdminLogs(onUnauthorized);
   const searchDetail = detail.search;
   useEffect(() => {
     // StrictMode의 첫 effect가 정리된 뒤 실행해 조회 시작 요청이 중복되지 않게 한다.

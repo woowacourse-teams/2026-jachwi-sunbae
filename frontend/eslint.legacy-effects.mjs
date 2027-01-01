@@ -1,7 +1,6 @@
 // useEffect, useLayoutEffect와 타이머 규칙을 넣기 전부터 있던 파일이다. 새 파일을 더하지 않고, 고친 파일은 뺀다.
 export const legacyEffectFiles = [
   'src/app/analytics/PostHogTracker.tsx',
-  'src/features/admin/api/useAdminDashboard.ts',
   'src/features/admin/api/useAdminLogs.ts',
   'src/features/admin/api/useAdminPostHog.ts',
   'src/features/checklist/model/useChecklistDraft.ts',

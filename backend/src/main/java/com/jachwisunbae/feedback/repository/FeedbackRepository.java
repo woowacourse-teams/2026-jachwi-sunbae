@@ -16,7 +16,7 @@ public class FeedbackRepository {
 
     private static final String SELECT = "SELECT id, category, content, status, created_at, updated_at FROM feedback ";
     private static final String PAGE = " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
-    private static final RowMapper<Entry> MAPPER = (rs, row) -> new Entry(UUID.fromString(rs.getString("id")),
+    static final RowMapper<Entry> MAPPER = (rs, row) -> new Entry(UUID.fromString(rs.getString("id")),
             FeedbackType.valueOf(rs.getString("category")), rs.getString("content"),
             FeedbackStatus.valueOf(rs.getString("status")), rs.getObject("created_at", LocalDateTime.class),
             rs.getObject("updated_at", LocalDateTime.class));
@@ -47,20 +47,6 @@ public class FeedbackRepository {
     public List<Entry> findByMember(final long memberId, final LocalDateTime cutoff, final int limit, final long offset) {
         return jdbc.query(SELECT + "WHERE member_id = ? AND created_at > ?" + PAGE,
                 MAPPER, memberId, cutoff, limit, offset);
-    }
-
-    public List<Entry> findAll(final LocalDateTime cutoff, final int limit, final long offset) {
-        return jdbc.query(SELECT + "WHERE created_at > ?" + PAGE, MAPPER, cutoff, limit, offset);
-    }
-
-    public boolean updateStatus(final UUID id, final FeedbackStatus status, final LocalDateTime now,
-                                final LocalDateTime cutoff) {
-        // 기존 상태와 먼저 비교해 동일한 상태를 재저장해도 처리 시각을 유지한다.
-        return jdbc.update("""
-                UPDATE feedback
-                SET updated_at = CASE WHEN status = ? THEN updated_at ELSE ? END, status = ?
-                WHERE id = ? AND created_at > ?
-                """, status.name(), now, status.name(), id.toString(), cutoff) > 0;
     }
 
     public void deleteExpired(final LocalDateTime cutoff) {

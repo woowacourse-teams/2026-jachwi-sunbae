@@ -8,7 +8,6 @@ import com.jachwisunbae.common.exception.client.AuthenticationFailedException;
 import com.jachwisunbae.common.exception.client.BusinessRuleViolationException;
 import com.jachwisunbae.common.exception.client.ResourceNotFoundException;
 import com.jachwisunbae.feedback.domain.Feedback;
-import com.jachwisunbae.feedback.domain.FeedbackStatus;
 import com.jachwisunbae.feedback.repository.FeedbackRepository;
 import com.jachwisunbae.feedback.repository.FeedbackRepository.Entry;
 import com.jachwisunbae.member.repository.MemberRepository;
@@ -57,28 +56,17 @@ public class FeedbackService {
         return feedbacks.findByMember(memberId, cutoff(), PAGE_SIZE, (long) page * PAGE_SIZE);
     }
 
-    public List<Entry> findAll(final int page) {
-        return feedbacks.findAll(cutoff(), PAGE_SIZE, (long) page * PAGE_SIZE);
-    }
-
-    public Entry findById(final UUID id) {
-        return feedbacks.findById(id, cutoff()).orElseThrow(this::notAvailable);
-    }
-
-    public void updateStatus(final UUID id, final FeedbackStatus status) {
-        LocalDateTime now = LocalDateTime.now(clock);
-        if (!feedbacks.updateStatus(id, status, now, now.minusDays(RETENTION_DAYS))) {
-            throw notAvailable();
-        }
-    }
-
     @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
     public void deleteExpired() {
         feedbacks.deleteExpired(cutoff());
     }
 
     private LocalDateTime cutoff() {
-        return LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
+        return retentionCutoff(LocalDateTime.now(clock));
+    }
+
+    public static LocalDateTime retentionCutoff(LocalDateTime now) {
+        return now.minusDays(RETENTION_DAYS);
     }
 
     private ResourceNotFoundException notAvailable() {

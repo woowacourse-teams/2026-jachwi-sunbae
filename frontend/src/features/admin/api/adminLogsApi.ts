@@ -1,3 +1,11 @@
+import {
+  readArray,
+  readNullableInteger,
+  readNullableString,
+  readRecord,
+  readString,
+  readUtcDateTime,
+} from '@/shared/api/responseParsers';
 import type { PublicConfig } from '@/shared/config/publicConfigTypes';
 
 import { AdminApiError, describeAdminError, requestAdmin } from './adminApi';
@@ -30,10 +38,44 @@ export type AdminLogQuery = {
   logs: AdminLogEntry[] | null;
 };
 
-export const createAdminLogQuery = (config: PublicConfig, code: string, search: AdminLogSearch, signal: AbortSignal) =>
-  requestAdmin<AdminLogQuery>(config, `/api/admin/log-queries?${new URLSearchParams(search)}`, code, signal, 'POST');
-export const fetchAdminLogQuery = (config: PublicConfig, code: string, queryId: string, signal: AbortSignal) =>
-  requestAdmin<AdminLogQuery>(config, `/api/admin/log-queries/${encodeURIComponent(queryId)}`, code, signal);
+const parseLogEntry = (raw: unknown): AdminLogEntry => {
+  const record = readRecord(raw);
+  return {
+    timestamp: readNullableString(record, 'timestamp'),
+    requestId: readNullableString(record, 'requestId'),
+    httpMethod: readNullableString(record, 'httpMethod'),
+    path: readNullableString(record, 'path'),
+    memberId: readNullableInteger(record, 'memberId', 1),
+    status: readNullableInteger(record, 'status'),
+    durationMs: readNullableInteger(record, 'durationMs'),
+    message: readNullableString(record, 'message', { allowEmpty: true }),
+    errorType: readNullableString(record, 'errorType'),
+    exceptionType: readNullableString(record, 'exceptionType'),
+    errorMessage: readNullableString(record, 'errorMessage', { allowEmpty: true }),
+    stackTrace: readNullableString(record, 'stackTrace', { allowEmpty: true }),
+  };
+};
+
+const parseLogQuery = (raw: unknown): AdminLogQuery => {
+  const data = readRecord(raw);
+  const { status } = data;
+  if (status !== 'Scheduled' && status !== 'Running' && status !== 'Complete') throw new Error('조회 상태 오류');
+  return {
+    queryId: readString(data, 'queryId'),
+    status,
+    startTime: readUtcDateTime(data, 'startTime'),
+    endTime: readUtcDateTime(data, 'endTime'),
+    logs: data.logs === null ? null : readArray(data, 'logs').map(parseLogEntry),
+  };
+};
+
+export const createAdminLogQuery = (config: PublicConfig, search: AdminLogSearch, signal: AbortSignal) =>
+  requestAdmin(config, `/api/admin/log-queries?${new URLSearchParams(search)}`, parseLogQuery, {
+    signal,
+    method: 'POST',
+  });
+export const fetchAdminLogQuery = (config: PublicConfig, queryId: string, signal: AbortSignal) =>
+  requestAdmin(config, `/api/admin/log-queries/${encodeURIComponent(queryId)}`, parseLogQuery, { signal });
 
 const errorMessages: Record<string, string> = {
   ADMIN_LOG_INPUT_INVALID: '조회 조건과 요청 ID를 확인해 주세요.',

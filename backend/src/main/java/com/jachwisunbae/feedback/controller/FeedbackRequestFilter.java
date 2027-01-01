@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jachwisunbae.common.exception.errorcode.ErrorCode;
 import com.jachwisunbae.common.web.ApiRequestPath;
+import com.jachwisunbae.common.web.ClientAddress;
 import com.jachwisunbae.common.web.error.ErrorResponse;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -50,7 +51,7 @@ class FeedbackRequestFilter extends OncePerRequestFilter {
     protected void doFilterInternal(final HttpServletRequest request, final HttpServletResponse response,
                                     final FilterChain chain) throws ServletException, IOException {
         long now = System.nanoTime();
-        Window window = windows.asMap().compute(clientAddress(request), (key, previous) -> {
+        Window window = windows.asMap().compute(ClientAddress.from(request), (key, previous) -> {
             if (previous == null || now - previous.started() >= WINDOW.toNanos()) {
                 return new Window(now, 1);
             }
@@ -61,17 +62,6 @@ class FeedbackRequestFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
-    }
-
-    private static String clientAddress(final HttpServletRequest request) {
-        String peer = request.getRemoteAddr();
-        String forwarded = request.getHeader("X-Real-IP");
-        // 로컬 Nginx가 덮어쓴 단일 주소만 쓴다. 외부 연결의 자기 신고 헤더는 사용하지 않는다.
-        if (("127.0.0.1".equals(peer) || "::1".equals(peer) || "0:0:0:0:0:0:0:1".equals(peer))
-                && forwarded != null && forwarded.matches("[0-9a-fA-F:.]{3,45}")) {
-            return forwarded;
-        }
-        return peer;
     }
 
     private void reject(final HttpServletResponse response, final long retryAfter) throws IOException {

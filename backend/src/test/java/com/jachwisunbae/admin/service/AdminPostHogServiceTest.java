@@ -52,7 +52,7 @@ class AdminPostHogServiceTest {
         var builder = RestClient.builder().baseUrl("https://us.posthog.com");
         server = MockRestServiceServer.bindTo(builder).build();
         client = builder.build();
-        service = new AdminPostHogService(client, "test-only-private-key", clock, mapper);
+        service = new AdminPostHogService(new AdminPostHogQueryClient(client, "test-only-private-key"), clock, mapper);
     }
 
     @ParameterizedTest
@@ -190,7 +190,7 @@ class AdminPostHogServiceTest {
     @Test
     @DisplayName("조회 키 누락은 빈 성공 응답 대신 명확한 설정 오류이며 긴 요청 ID는 거부한다")
     void rejectsMissingKeyAndLongId() {
-        var unconfigured = new AdminPostHogService(client, " ", clock, mapper);
+        var unconfigured = new AdminPostHogService(new AdminPostHogQueryClient(client, " "), clock, mapper);
         assertCode(() -> unconfigured.search("dev", "1h", "all", null), ErrorCode.ADMIN_POSTHOG_NOT_CONFIGURED);
         assertCode(() -> service.search("dev", "1h", "all", "a".repeat(129)), ErrorCode.ADMIN_POSTHOG_INPUT_INVALID);
         server.verify();

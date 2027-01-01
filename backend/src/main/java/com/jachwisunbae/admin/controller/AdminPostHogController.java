@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/admin/posthog-errors")
-@Tag(name = "Admin PostHog", description = "Authorization: Admin <접속 코드>로 조회하는 프론트엔드 오류")
+@Tag(name = "Admin PostHog", description = "개인 관리자 세션으로 조회하는 프론트엔드 오류")
 public class AdminPostHogController {
     private final AdminPostHogService service;
 
