@@ -3,8 +3,7 @@ package com.jachwisunbae.feedback.service;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_REQUEST_LIMIT_EXCEEDED;
 
 import com.jachwisunbae.common.exception.client.RateLimitExceededException;
-import com.jachwisunbae.feedback.domain.FeedbackAttachment;
-import com.jachwisunbae.feedback.service.FeedbackReceptionService.Replayed;
+import com.jachwisunbae.feedback.service.FeedbackReceptionService.Received;
 import com.jachwisunbae.feedback.service.FeedbackReceptionService.Reserved;
 import com.jachwisunbae.feedback.service.dto.command.SubmitFeedbackCommand;
 import com.jachwisunbae.feedback.service.dto.result.FeedbackReceipt;
@@ -31,12 +30,8 @@ public class FeedbackService {
     }
 
     public FeedbackReceipt submit(final long memberId, final SubmitFeedbackCommand command) {
-        byte[] fingerprint = fingerprint(command);
-        if (command.screenshots().isEmpty()) {
-            return reception.receiveWithoutAttachments(memberId, command, fingerprint);
-        }
-        return switch (reception.reserveWithAttachments(memberId, command.submissionId(), fingerprint)) {
-            case Replayed replayed -> replayed.receipt();
+        return switch (reception.receiveOrReserve(memberId, command, fingerprint(command))) {
+            case Received received -> received.receipt();
             case Reserved reserved -> submitWithAttachments(memberId, command, reserved);
         };
     }
@@ -67,22 +62,26 @@ public class FeedbackService {
             throw new RateLimitExceededException(FEEDBACK_REQUEST_LIMIT_EXCEEDED, "이미지 처리 한도 초과", 5L);
         }
         try {
-            List<FeedbackImage> images = new ArrayList<>();
-            List<FeedbackAttachment> attachments = new ArrayList<>();
-            for (int index = 0; index < command.screenshots().size(); index++) {
-                FeedbackImage image = FeedbackImage.sanitize(command.screenshots().get(index), index);
-                images.add(image);
-                attachments.add(new FeedbackAttachment(image.mediaType(), image.size(),
-                        storage.key(reservation.feedbackId(), reservation.attemptNumber(), index + 1)));
-            }
+            var images = prepareImages(command.screenshots(), reservation);
+            var attachments = images.stream().map(FeedbackImage::attachment).toList();
+            // 일부 파일만 저장돼도 정리할 수 있도록 업로드 전에 모든 경로를 기록한다.
             reception.registerAttachments(memberId, command.submissionId(), reservation, attachments);
-            for (int index = 0; index < images.size(); index++) {
-                FeedbackAttachment attachment = attachments.get(index);
-                storage.upload(attachment.key(), attachment.mediaType(), images.get(index).bytes());
+            for (FeedbackImage image : images) {
+                var file = image.attachment();
+                storage.upload(file.key(), file.mediaType(), image.bytes());
             }
         } finally {
             imageWorkers.release();
         }
+    }
+
+    private List<FeedbackImage> prepareImages(final List<byte[]> screenshots, final Reserved reservation) {
+        List<FeedbackImage> images = new ArrayList<>();
+        for (int index = 0; index < screenshots.size(); index++) {
+            String key = storage.key(reservation.feedbackId(), reservation.attemptNumber(), index + 1);
+            images.add(FeedbackImage.sanitize(screenshots.get(index), index, key));
+        }
+        return images;
     }
 
     private static byte[] fingerprint(final SubmitFeedbackCommand command) {

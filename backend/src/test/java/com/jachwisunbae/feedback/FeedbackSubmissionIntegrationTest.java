@@ -28,6 +28,7 @@ import com.jachwisunbae.member.repository.MemberRepository;
 import com.jachwisunbae.support.IntegrationTest;
 import com.jachwisunbae.support.TestClock;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,6 +45,7 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -204,7 +206,8 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     @DisplayName("일부 첨부 저장에 실패하면 다른 경로로 재시도하고 이전 파일만 삭제한다")
     void validatesFilesAndRetriesPartialUploadUsingNewObjectKeys() throws Exception {
         var member = login();
-        byte[] bytes = png();
+        byte[] first = png(2);
+        byte[] second = png(3);
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "파일 검증", new byte[]{1, 2})))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_INVALID_ATTACHMENT"))
@@ -214,7 +217,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         stubStorageKeys();
         doThrow(new IllegalStateException("민감 파일명"))
                 .when(storage).upload(endsWith("/1/2"), eq("image/png"), any());
-        mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes)))
+        mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second)))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_SUBMISSION_FAILED"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_submissions WHERE state='RECEIVED'", Integer.class))
@@ -226,10 +229,16 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 """, String.class, id)).isEqualTo("PURGE_PENDING");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachments", Integer.class)).isEqualTo(2);
 
-        mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes))).andExpect(status().isCreated());
-        mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes))).andExpect(status().isOk());
+        mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second))).andExpect(status().isCreated());
+        mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isOne();
         verify(storage, times(4)).upload(anyString(), eq("image/png"), any());
+        var uploaded = ArgumentCaptor.forClass(byte[].class);
+        verify(storage).upload(endsWith("/2/1"), eq("image/png"), uploaded.capture());
+        verify(storage).upload(endsWith("/2/2"), eq("image/png"), uploaded.capture());
+        assertThat(uploaded.getAllValues())
+                .extracting(bytes -> ImageIO.read(new ByteArrayInputStream(bytes)).getWidth())
+                .containsExactly(2, 3);
         assertThat(jdbc.queryForList("""
                 SELECT storage_key FROM feedback_attachments a
                 JOIN feedback_upload_attempts t ON a.attempt_id=t.id WHERE t.state='COMMITTED'
@@ -283,7 +292,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                     .andExpect(status().isCreated());
         }
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "초과")))
-                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+                .andExpect(status().isTooManyRequests()).andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
         mvc.perform(authenticated(member, request(id, "동시 접수", file))).andExpect(status().isOk());
         clock.advance(Duration.ofSeconds(2));
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "새 날짜")))
@@ -364,7 +373,10 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "만료될 의견", png())))
                 .andExpect(status().isCreated());
         String key = jdbc.queryForObject("SELECT storage_key FROM feedback_attachments", String.class);
-        doThrow(new IllegalStateException("일시적인 삭제 실패")).doNothing().when(storage).delete(key);
+        doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            throw new IllegalStateException("일시적인 삭제 실패");
+        }).doNothing().when(storage).delete(key);
 
         clock.advance(Duration.ofDays(180));
         cleanup.processDue();
@@ -428,8 +440,12 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     private byte[] png() throws Exception {
+        return png(2);
+    }
+
+    private byte[] png(final int width) throws Exception {
         var bytes = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", bytes);
+        ImageIO.write(new BufferedImage(width, 2, BufferedImage.TYPE_INT_ARGB), "png", bytes);
         return bytes.toByteArray();
     }
 

@@ -14,6 +14,7 @@ import com.jachwisunbae.common.exception.client.ResourceNotFoundException;
 import com.jachwisunbae.common.exception.server.InternalSystemException;
 import com.jachwisunbae.feedback.domain.FeedbackAttachment;
 import com.jachwisunbae.feedback.domain.FeedbackSubmission;
+import com.jachwisunbae.feedback.domain.FeedbackUploadAttempt;
 import com.jachwisunbae.feedback.repository.FeedbackAttachmentRepository;
 import com.jachwisunbae.feedback.repository.FeedbackQuotaRepository;
 import com.jachwisunbae.feedback.repository.FeedbackRepository;
@@ -56,44 +57,26 @@ public class FeedbackReceptionService {
         this.clock = clock;
     }
 
-    public FeedbackReceipt receiveWithoutAttachments(final long memberId, final SubmitFeedbackCommand command,
-                                                     final byte[] fingerprint) {
+    public Reception receiveOrReserve(final long memberId, final SubmitFeedbackCommand command,
+                                      final byte[] fingerprint) {
         lockMember(memberId);
         LocalDateTime now = now();
-        var existing = findMatchingSubmission(memberId, command.submissionId(), fingerprint, now);
-        if (existing.isPresent() && existing.get().isReceived()) {
-            return replay(existing.get());
+        String submissionId = command.submissionId();
+        var existing = findMatchingSubmission(memberId, submissionId, fingerprint, now);
+        var received = existing.filter(FeedbackSubmission::isReceived);
+        if (received.isPresent()) {
+            return new Received(replay(received.get()));
         }
 
         LocalDate quotaDate = checkQuota(memberId, now);
         long feedbackId = existing.map(FeedbackSubmission::id)
-                .orElseGet(() -> insertPendingSubmission(memberId, command.submissionId(), fingerprint, now));
-        return recordReceipt(memberId, command, feedbackId, quotaDate, now);
-    }
-
-    public Reservation reserveWithAttachments(final long memberId, final String submissionId, final byte[] fingerprint) {
-        lockMember(memberId);
-        LocalDateTime now = now();
-        var existing = findMatchingSubmission(memberId, submissionId, fingerprint, now);
-        if (existing.isEmpty()) {
-            checkQuota(memberId, now);
-            long id = insertPendingSubmission(memberId, submissionId, fingerprint, now);
-            return reserveAttempt(id, 1, now);
+                .orElseGet(() -> insertPendingSubmission(memberId, submissionId, fingerprint, now));
+        if (command.screenshots().isEmpty()) {
+            return new Received(recordReceipt(memberId, command, feedbackId, quotaDate, now));
         }
 
-        FeedbackSubmission submission = existing.get();
-        if (submission.isReceived()) {
-            return new Replayed(replay(submission));
-        }
-
-        checkQuota(memberId, now);
-        attachments.lockWritingAttempt(submission.id()).ifPresent(attempt -> {
-            if (attempt.isActiveAt(now)) {
-                throw new BusinessRuleViolationException(FEEDBACK_SUBMISSION_IN_PROGRESS, "같은 의견을 이미 접수 중입니다.");
-            }
-            attachments.abandon(attempt.id(), now.plus(FeedbackLifecycle.CLEANUP_GRACE));
-        });
-        return reserveAttempt(submission.id(), submission.lastAttempt() + 1, now);
+        int lastAttempt = existing.map(FeedbackSubmission::lastAttempt).orElse(0);
+        return reserveAttempt(feedbackId, lastAttempt, now);
     }
 
     public void registerAttachments(final long memberId, final String submissionId, final Reserved reservation,
@@ -112,7 +95,7 @@ public class FeedbackReceptionService {
     }
 
     public void abandon(final Reserved reservation) {
-        attachments.abandon(reservation.attemptId(), now().plus(FeedbackLifecycle.CLEANUP_GRACE));
+        attachments.abandon(reservation.attemptId(), now().plus(FeedbackUploadAttempt.CLEANUP_GRACE));
     }
 
     private Optional<FeedbackSubmission> findMatchingSubmission(final long memberId, final String submissionId,
@@ -142,9 +125,19 @@ public class FeedbackReceptionService {
         return new FeedbackReceipt(submission.id(), submission.receivedAt().toInstant(ZoneOffset.UTC), true);
     }
 
-    private Reserved reserveAttempt(final long feedbackId, final int number, final LocalDateTime now) {
-        var attempt = attachments.reserveUpload(feedbackId, number, now, now.plus(LEASE));
+    private Reserved reserveAttempt(final long feedbackId, final int lastAttempt, final LocalDateTime now) {
+        if (lastAttempt > 0) {
+            attachments.lockWritingAttempt(feedbackId).ifPresent(attempt -> abandonExpiredAttempt(attempt, now));
+        }
+        var attempt = attachments.reserveUpload(feedbackId, lastAttempt + 1, now, now.plus(LEASE));
         return new Reserved(feedbackId, attempt.id(), attempt.number());
+    }
+
+    private void abandonExpiredAttempt(final FeedbackUploadAttempt attempt, final LocalDateTime now) {
+        if (attempt.isActiveAt(now)) {
+            throw new BusinessRuleViolationException(FEEDBACK_SUBMISSION_IN_PROGRESS, "같은 의견을 이미 접수 중입니다.");
+        }
+        attachments.abandon(attempt.id(), now.plus(FeedbackUploadAttempt.CLEANUP_GRACE));
     }
 
     private FeedbackReceipt recordReceipt(final long memberId, final SubmitFeedbackCommand command,
@@ -157,7 +150,7 @@ public class FeedbackReceptionService {
     private void verifyReservation(final long memberId, final String submissionId, final Reserved reservation) {
         lockMember(memberId);
         submissions.lockSubmission(submissionId)
-                .filter(submission -> submission.isPendingFor(memberId))
+                .filter(submission -> submission.id() == reservation.feedbackId() && submission.isPendingFor(memberId))
                 .orElseThrow(FeedbackReceptionService::unavailable);
         attachments.lockWritingAttempt(reservation.feedbackId())
                 .filter(attempt -> attempt.id() == reservation.attemptId() && attempt.isActiveAt(now()))
@@ -174,10 +167,10 @@ public class FeedbackReceptionService {
     }
 
     private LocalDate checkQuota(final long memberId, final LocalDateTime now) {
-        LocalDate date = FeedbackLifecycle.quotaDate(now);
-        if (quotas.receivedCount(memberId, date) >= FeedbackLifecycle.DAILY_LIMIT) {
+        LocalDate date = FeedbackDailyQuota.dateAt(now);
+        if (quotas.receivedCount(memberId, date) >= FeedbackDailyQuota.LIMIT) {
             throw new RateLimitExceededException(FEEDBACK_DAILY_LIMIT_EXCEEDED, "일일 의견 접수 한도 초과",
-                    FeedbackLifecycle.secondsUntilNextQuotaDay(now));
+                    FeedbackDailyQuota.secondsUntilReset(now));
         }
         return date;
     }
@@ -186,12 +179,12 @@ public class FeedbackReceptionService {
         return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     }
 
-    sealed interface Reservation permits Reserved, Replayed {
+    sealed interface Reception permits Reserved, Received {
     }
 
-    record Reserved(long feedbackId, long attemptId, int attemptNumber) implements Reservation {
+    record Reserved(long feedbackId, long attemptId, int attemptNumber) implements Reception {
     }
 
-    record Replayed(FeedbackReceipt receipt) implements Reservation {
+    record Received(FeedbackReceipt receipt) implements Reception {
     }
 }

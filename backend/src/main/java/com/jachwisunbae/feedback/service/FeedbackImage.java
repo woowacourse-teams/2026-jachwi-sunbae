@@ -5,6 +5,7 @@ import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUB
 
 import com.jachwisunbae.common.exception.client.InvalidInputException;
 import com.jachwisunbae.common.exception.server.InternalSystemException;
+import com.jachwisunbae.feedback.domain.FeedbackAttachment;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -17,7 +18,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
-record FeedbackImage(String mediaType, byte[] bytes) {
+record FeedbackImage(FeedbackAttachment attachment, byte[] bytes) {
 
     static final int MAX_BYTES = 5 * 1024 * 1024;
     private static final long MAX_PIXELS = 20_000_000;
@@ -25,11 +26,7 @@ record FeedbackImage(String mediaType, byte[] bytes) {
     private record Decoded(BufferedImage pixels, String format) {
     }
 
-    int size() {
-        return bytes.length;
-    }
-
-    static FeedbackImage sanitize(final byte[] bytes, final int index) {
+    static FeedbackImage sanitize(final byte[] bytes, final int index, final String key) {
         Decoded decoded = decode(bytes, index);
         BufferedImage image = decoded.pixels();
         boolean jpeg = decoded.format().equals("jpeg");
@@ -73,7 +70,8 @@ record FeedbackImage(String mediaType, byte[] bytes) {
         if (buffer.size() == 0 || buffer.size() > MAX_BYTES) {
             throw invalid(index);
         }
-        return new FeedbackImage("image/" + format, buffer.toByteArray());
+        var attachment = new FeedbackAttachment("image/" + format, buffer.size(), key);
+        return new FeedbackImage(attachment, buffer.toByteArray());
     }
 
     private static Decoded decode(final byte[] bytes, final int index) {
