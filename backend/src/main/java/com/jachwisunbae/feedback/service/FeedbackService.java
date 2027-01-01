@@ -66,7 +66,8 @@ public class FeedbackService {
     }
 
     public void updateStatus(final UUID id, final FeedbackStatus status) {
-        if (!feedbacks.updateStatus(id, status, cutoff())) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!feedbacks.updateStatus(id, status, now, now.minusDays(RETENTION_DAYS))) {
             throw notAvailable();
         }
     }

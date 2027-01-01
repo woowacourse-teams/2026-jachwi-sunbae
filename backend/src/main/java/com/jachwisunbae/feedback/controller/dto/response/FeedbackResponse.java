@@ -7,10 +7,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-public record FeedbackResponse(UUID id, FeedbackType type, String content, FeedbackStatus status, Instant createdAt) {
+public record FeedbackResponse(UUID id, FeedbackType type, String content, FeedbackStatus status,
+                               Instant createdAt, Instant updatedAt) {
 
     public static FeedbackResponse from(final Entry entry) {
         return new FeedbackResponse(entry.id(), entry.type(), entry.content(), entry.status(),
-                entry.createdAt().toInstant(ZoneOffset.UTC));
+                entry.createdAt().toInstant(ZoneOffset.UTC), entry.updatedAt().toInstant(ZoneOffset.UTC));
     }
 }

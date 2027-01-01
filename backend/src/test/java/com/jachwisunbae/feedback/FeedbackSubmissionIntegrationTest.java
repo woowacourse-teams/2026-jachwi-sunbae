@@ -15,6 +15,7 @@ import com.jachwisunbae.feedback.service.FeedbackService;
 import com.jachwisunbae.support.IntegrationTest;
 import com.jachwisunbae.support.TestClock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -133,6 +134,30 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(get(ADMIN_PATH + "/{id}", UUID.randomUUID()).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_NOT_AVAILABLE"));
+    }
+
+    @Test
+    void tracksWhenFeedbackStatusChanges() throws Exception {
+        Instant created = Instant.parse("2026-12-28T07:00:00Z");
+        clock.set(created);
+        String member = login();
+        String admin = "Admin " + AdminTestCodes.code(0);
+        UUID id = UUID.randomUUID();
+        mvc.perform(submission(id, "의견").header(HttpHeaders.AUTHORIZATION, member))
+                .andExpect(status().isCreated());
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.data.updatedAt").value(created.toString()));
+
+        Instant reviewed = created.plusSeconds(60);
+        clock.set(reviewed);
+        mvc.perform(updateStatus(id, "IN_REVIEW").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isNoContent());
+        clock.advance(Duration.ofMinutes(1));
+        mvc.perform(updateStatus(id, "IN_REVIEW").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.data.createdAt").value(created.toString()))
+                .andExpect(jsonPath("$.data.updatedAt").value(reviewed.toString()));
     }
 
     @Test

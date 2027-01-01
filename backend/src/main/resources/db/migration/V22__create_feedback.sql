@@ -5,6 +5,7 @@ CREATE TABLE feedback (
     content VARCHAR(1000) NOT NULL,
     status ENUM('NEW', 'IN_REVIEW', 'CLOSED') NOT NULL DEFAULT 'NEW',
     created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
     CONSTRAINT fk_feedback_member FOREIGN KEY (member_id) REFERENCES members (id),
     INDEX ix_feedback_member_recent (member_id, created_at DESC, id DESC),
     INDEX ix_feedback_recent (created_at DESC, id DESC)

@@ -14,11 +14,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class FeedbackRepository {
 
-    private static final String SELECT = "SELECT id, category, content, status, created_at FROM feedback ";
+    private static final String SELECT = "SELECT id, category, content, status, created_at, updated_at FROM feedback ";
     private static final String PAGE = " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
     private static final RowMapper<Entry> MAPPER = (rs, row) -> new Entry(UUID.fromString(rs.getString("id")),
             FeedbackType.valueOf(rs.getString("category")), rs.getString("content"),
-            FeedbackStatus.valueOf(rs.getString("status")), rs.getObject("created_at", LocalDateTime.class));
+            FeedbackStatus.valueOf(rs.getString("status")), rs.getObject("created_at", LocalDateTime.class),
+            rs.getObject("updated_at", LocalDateTime.class));
 
     private final JdbcTemplate jdbc;
 
@@ -27,8 +28,10 @@ public class FeedbackRepository {
     }
 
     public void insert(final UUID id, final long memberId, final Feedback feedback, final LocalDateTime now) {
-        jdbc.update("INSERT INTO feedback (id, member_id, category, content, created_at) VALUES (?, ?, ?, ?, ?)",
-                id.toString(), memberId, feedback.type().name(), feedback.content(), now);
+        jdbc.update("""
+                INSERT INTO feedback (id, member_id, category, content, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, id.toString(), memberId, feedback.type().name(), feedback.content(), now, now);
     }
 
     public Optional<Entry> findById(final UUID id, final LocalDateTime cutoff) {
@@ -50,15 +53,21 @@ public class FeedbackRepository {
         return jdbc.query(SELECT + "WHERE created_at > ?" + PAGE, MAPPER, cutoff, limit, offset);
     }
 
-    public boolean updateStatus(final UUID id, final FeedbackStatus status, final LocalDateTime cutoff) {
-        return jdbc.update("UPDATE feedback SET status = ? WHERE id = ? AND created_at > ?",
-                status.name(), id.toString(), cutoff) > 0;
+    public boolean updateStatus(final UUID id, final FeedbackStatus status, final LocalDateTime now,
+                                final LocalDateTime cutoff) {
+        // 기존 상태와 먼저 비교해 동일한 상태를 재저장해도 처리 시각을 유지한다.
+        return jdbc.update("""
+                UPDATE feedback
+                SET updated_at = CASE WHEN status = ? THEN updated_at ELSE ? END, status = ?
+                WHERE id = ? AND created_at > ?
+                """, status.name(), now, status.name(), id.toString(), cutoff) > 0;
     }
 
     public void deleteExpired(final LocalDateTime cutoff) {
         jdbc.update("DELETE FROM feedback WHERE created_at <= ? LIMIT 1000", cutoff);
     }
 
-    public record Entry(UUID id, FeedbackType type, String content, FeedbackStatus status, LocalDateTime createdAt) {
+    public record Entry(UUID id, FeedbackType type, String content, FeedbackStatus status,
+                        LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 }
