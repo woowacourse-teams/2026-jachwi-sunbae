@@ -113,7 +113,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         response.setHeader(REQUEST_ID_HEADER, requestId);
         MDC.put(REQUEST_ID, requestId);
         MDC.put(HTTP_METHOD, request.getMethod());
-        MDC.put(PATH, "/api/feedbacks");
+        MDC.put(PATH, isAdminRequest(request) ? "/api/admin/feedbacks" : "/api/feedbacks");
         boolean completed = false;
         try {
             chain.doFilter(request, response);

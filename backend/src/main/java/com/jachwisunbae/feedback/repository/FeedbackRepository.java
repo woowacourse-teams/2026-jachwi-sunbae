@@ -1,27 +1,24 @@
 package com.jachwisunbae.feedback.repository;
 
 import com.jachwisunbae.feedback.domain.Feedback;
-import com.jachwisunbae.feedback.domain.FeedbackAttachment;
 import com.jachwisunbae.feedback.domain.FeedbackStatus;
-import com.jachwisunbae.feedback.domain.FeedbackSubmission;
-import com.jachwisunbae.member.repository.MemberFeedbackRepository;
-import java.sql.Statement;
+import com.jachwisunbae.feedback.domain.FeedbackType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class FeedbackRepository implements MemberFeedbackRepository {
+public class FeedbackRepository {
 
-    private static final String HIDE = """
-            UPDATE feedback f LEFT JOIN feedback_attachment a ON a.feedback_id = f.id
-            SET f.status = 'HIDDEN', f.request_fingerprint = NULL, f.category = NULL, f.content = NULL,
-                f.expires_at = NULL, f.upload_until = NULL, f.updated_at = ?,
-                a.cleanup_after = COALESCE(a.cleanup_after, ?)
-            """;
+    private static final String SELECT = "SELECT id, category, content, status, created_at FROM feedback ";
+    private static final String PAGE = " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?";
+    private static final RowMapper<Entry> MAPPER = (rs, row) -> new Entry(UUID.fromString(rs.getString("id")),
+            FeedbackType.valueOf(rs.getString("category")), rs.getString("content"),
+            FeedbackStatus.valueOf(rs.getString("status")), rs.getObject("created_at", LocalDateTime.class));
 
     private final JdbcTemplate jdbc;
 
@@ -29,89 +26,39 @@ public class FeedbackRepository implements MemberFeedbackRepository {
         this.jdbc = jdbc;
     }
 
-    public Optional<FeedbackSubmission> findForUpdate(final String submissionId) {
-        return jdbc.query("""
-                SELECT id, member_id, request_fingerprint, status, upload_no, upload_until, received_at, expires_at
-                FROM feedback WHERE submission_id = ? FOR UPDATE
-                """, (rs, row) -> new FeedbackSubmission(
-                rs.getLong("id"), rs.getLong("member_id"), rs.getBytes("request_fingerprint"),
-                FeedbackStatus.valueOf(rs.getString("status")), rs.getInt("upload_no"),
-                rs.getObject("upload_until", LocalDateTime.class), rs.getObject("received_at", LocalDateTime.class),
-                rs.getObject("expires_at", LocalDateTime.class)), submissionId).stream().findFirst();
+    public void insert(final UUID id, final long memberId, final Feedback feedback, final LocalDateTime now) {
+        jdbc.update("INSERT INTO feedback (id, member_id, category, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                id.toString(), memberId, feedback.type().name(), feedback.content(), now);
     }
 
-    public long insert(final long memberId, final String submissionId, final byte[] fingerprint, final LocalDateTime now) {
-        var key = new GeneratedKeyHolder();
-        jdbc.update(connection -> {
-            var statement = connection.prepareStatement("""
-                    INSERT INTO feedback (member_id, submission_id, request_fingerprint, status, created_at, updated_at)
-                    VALUES (?, ?, ?, 'PENDING', ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS);
-            statement.setLong(1, memberId);
-            statement.setString(2, submissionId);
-            statement.setBytes(3, fingerprint);
-            statement.setObject(4, now);
-            statement.setObject(5, now);
-            return statement;
-        }, key);
-        Number id = key.getKey();
-        if (id == null) {
-            throw new IllegalStateException("의견 ID가 생성되지 않았습니다.");
-        }
-        return id.longValue();
+    public Optional<Entry> findById(final UUID id, final LocalDateTime cutoff) {
+        return jdbc.query(SELECT + "WHERE id = ? AND created_at > ?", MAPPER,
+                id.toString(), cutoff).stream().findFirst();
     }
 
-    public void beginUpload(final long id, final int uploadNo, final LocalDateTime until, final LocalDateTime now) {
-        jdbc.update("UPDATE feedback SET upload_no = ?, upload_until = ?, updated_at = ? WHERE id = ?",
-                uploadNo, until, now, id);
+    public Optional<Entry> findOwned(final UUID id, final long memberId, final LocalDateTime cutoff) {
+        return jdbc.query(SELECT + "WHERE id = ? AND member_id = ? AND created_at > ?", MAPPER,
+                id.toString(), memberId, cutoff).stream().findFirst();
     }
 
-    public void cancelUpload(final long id, final int uploadNo, final LocalDateTime now) {
-        jdbc.update("""
-                UPDATE feedback f LEFT JOIN feedback_attachment a ON a.feedback_id = f.id AND a.upload_no = f.upload_no
-                SET f.upload_until = NULL, a.cleanup_after = ?
-                WHERE f.id = ? AND f.upload_no = ? AND f.status = 'PENDING'
-                """, now.plus(FeedbackAttachment.CLEANUP_DELAY), id, uploadNo);
+    public List<Entry> findByMember(final long memberId, final LocalDateTime cutoff, final int limit, final long offset) {
+        return jdbc.query(SELECT + "WHERE member_id = ? AND created_at > ?" + PAGE,
+                MAPPER, memberId, cutoff, limit, offset);
     }
 
-    public boolean receive(final long id, final int uploadNo, final Feedback feedback,
-                           final LocalDateTime now, final LocalDateTime expiresAt) {
-        return jdbc.update("""
-                UPDATE feedback SET status = 'NEW', category = ?, content = ?, received_at = ?, expires_at = ?,
-                    upload_until = NULL, updated_at = ?
-                WHERE id = ? AND status = 'PENDING' AND upload_no = ? AND (upload_no = 0 OR upload_until > ?)
-                """, feedback.type().name(), feedback.content(), now, expiresAt, now, id, uploadNo, now) == 1;
+    public List<Entry> findAll(final LocalDateTime cutoff, final int limit, final long offset) {
+        return jdbc.query(SELECT + "WHERE created_at > ?" + PAGE, MAPPER, cutoff, limit, offset);
     }
 
-    @Override
-    public void moveReceived(final long source, final long target, final LocalDateTime now) {
-        jdbc.update("""
-                UPDATE feedback SET member_id = ?, updated_at = ?
-                WHERE member_id = ? AND status IN ('NEW', 'IN_REVIEW', 'CLOSED') AND expires_at > ?
-                """, target, now, source, now);
+    public boolean updateStatus(final UUID id, final FeedbackStatus status, final LocalDateTime cutoff) {
+        return jdbc.update("UPDATE feedback SET status = ? WHERE id = ? AND created_at > ?",
+                status.name(), id.toString(), cutoff) > 0;
     }
 
-    @Override
-    public void hideMember(final long memberId, final LocalDateTime now) {
-        jdbc.update(HIDE + " WHERE f.member_id = ? AND f.status <> 'HIDDEN'",
-                now, now.plus(FeedbackAttachment.CLEANUP_DELAY), memberId);
+    public void deleteExpired(final LocalDateTime cutoff) {
+        jdbc.update("DELETE FROM feedback WHERE created_at <= ? LIMIT 1000", cutoff);
     }
 
-    public void hideExpired(final LocalDateTime now) {
-        List<Long> ids = jdbc.queryForList("""
-                SELECT id FROM feedback WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 100
-                """, Long.class, now);
-        for (long id : ids) {
-            jdbc.update(HIDE + " WHERE f.id = ? AND f.expires_at <= ?", now, now.plus(FeedbackAttachment.CLEANUP_DELAY),
-                    id, now);
-        }
-    }
-
-    public void purgeEmpty(final LocalDateTime cutoff) {
-        jdbc.update("""
-                DELETE FROM feedback WHERE status IN ('PENDING', 'HIDDEN') AND updated_at < ?
-                    AND NOT EXISTS (SELECT 1 FROM feedback_attachment WHERE feedback_id = feedback.id)
-                LIMIT 100
-                """, cutoff);
+    public record Entry(UUID id, FeedbackType type, String content, FeedbackStatus status, LocalDateTime createdAt) {
     }
 }

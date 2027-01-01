@@ -1,40 +1,29 @@
-export const feedbackTypes = [
-  { value: 'BUG', label: '오류 신고' },
-  { value: 'INCONVENIENCE', label: '불편 사항' },
-  { value: 'SUGGESTION', label: '기능 제안' },
-  { value: 'OTHER', label: '기타' },
-] as const;
+export const feedbackLabels = {
+  BUG: '오류 신고',
+  INCONVENIENCE: '불편 사항',
+  SUGGESTION: '기능 제안',
+  OTHER: '기타',
+} as const;
 
-export type FeedbackType = (typeof feedbackTypes)[number]['value'];
+export const STATUS_LABELS = {
+  NEW: '접수',
+  IN_REVIEW: '검토 중',
+  CLOSED: '처리 완료',
+} as const;
 
-export type Screenshot = { key: number; file: File };
+export type FeedbackType = keyof typeof feedbackLabels;
+export type FeedbackStatus = keyof typeof STATUS_LABELS;
 
-export type FeedbackSubmission = {
-  submissionId: string;
+export const isFeedbackType = (value: unknown): value is FeedbackType =>
+  typeof value === 'string' && Object.hasOwnProperty.call(feedbackLabels, value);
+
+export const isFeedbackStatus = (value: unknown): value is FeedbackStatus =>
+  typeof value === 'string' && Object.hasOwnProperty.call(STATUS_LABELS, value);
+
+export type FeedbackEntry = {
+  id: string;
   type: FeedbackType;
+  status: FeedbackStatus;
   content: string;
-  screenshots: readonly File[];
-};
-
-export const MAX_SCREENSHOTS = 3;
-export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
-export const MAX_CONTENT_LENGTH = 1_000;
-export const screenshotTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
-
-export const normalizeFeedbackContent = (value: string) =>
-  value.replace(/\r\n?/g, '\n').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-
-export const getScreenshotSelectionError = (existing: number, selected: readonly File[]) => {
-  if (existing + selected.length > MAX_SCREENSHOTS) return '스크린샷은 최대 3장까지 첨부할 수 있어요.';
-  if (selected.some((file) => file.size === 0 || file.size > MAX_SCREENSHOT_BYTES))
-    return '파일은 한 장당 5MiB 이하의 비어 있지 않은 이미지를 선택해 주세요.';
-  if (
-    selected.some((file) =>
-      file.type === ''
-        ? !/\.(?:jpe?g|png|webp)$/i.test(file.name)
-        : !screenshotTypes.some((type) => type === file.type),
-    )
-  )
-    return 'JPG, PNG, WebP 이미지 파일을 선택해 주세요.';
-  return null;
+  createdAt: string;
 };

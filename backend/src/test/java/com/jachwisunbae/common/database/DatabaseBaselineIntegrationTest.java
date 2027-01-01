@@ -85,7 +85,7 @@ class DatabaseBaselineIntegrationTest {
     }
 
     @Test
-    @DisplayName("V21에서 V22를 적용하면 기존 회원을 유지하고 의견과 첨부 테이블만 생성한다")
+    @DisplayName("V21에서 V22를 적용하면 기존 회원을 유지하고 의견 테이블만 생성한다")
     void createsFeedbackTablesFromV21() {
         Flyway.configure().dataSource(dataSource).target("21").load().migrate();
         jdbcTemplate.update("INSERT INTO members (id, created_at, updated_at) VALUES (999, NOW(6), NOW(6))");
@@ -94,7 +94,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(flyway.migrate().migrationsExecuted).isOne();
 
         assertThat(jdbcTemplate.queryForList("SHOW TABLES LIKE 'feedback%'", String.class))
-                .containsExactlyInAnyOrder("feedback", "feedback_attachment");
+                .containsExactly("feedback");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM members WHERE id = 999", Integer.class)).isOne();
         flyway.validate();

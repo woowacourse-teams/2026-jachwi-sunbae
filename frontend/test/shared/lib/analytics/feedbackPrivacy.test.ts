@@ -20,12 +20,11 @@ describe('의견 작성 화면 수집 제외', () => {
     ).not.toBeNull();
   });
 
-  it('의견 API와 미리보기 주소를 네트워크 녹화에서 제외한다', () => {
+  it('의견 API를 네트워크 녹화에서 제외한다', () => {
     const mask = getPostHogOptions('https://analytics.example.test', () => null).session_recording
       ?.maskCapturedNetworkRequestFn;
     const timing = { entryType: 'resource', startTime: 0, duration: 0 };
     expect(mask?.({ ...timing, name: 'https://service.example.test/api/feedbacks' })).toBeNull();
-    expect(mask?.({ ...timing, name: 'blob:https://service.example.test/preview' })).toBeNull();
     expect(mask?.({ ...timing, name: 'https://service.example.test/api/properties' })).not.toBeNull();
   });
 });

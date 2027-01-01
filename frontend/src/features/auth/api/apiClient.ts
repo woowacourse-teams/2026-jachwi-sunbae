@@ -26,7 +26,6 @@ export class ApiError extends Error {
   readonly code: string | null;
   readonly invalidFields: string[];
   readonly requestId: string | null;
-  readonly retryAfterSeconds: number | null;
 
   constructor({
     kind,
@@ -34,14 +33,12 @@ export class ApiError extends Error {
     code = null,
     invalidFields = [],
     requestId = null,
-    retryAfterSeconds = null,
   }: {
     kind: ApiErrorKind;
     status?: number | null;
     code?: string | null;
     invalidFields?: string[];
     requestId?: string | null;
-    retryAfterSeconds?: number | null;
   }) {
     super('API 요청을 처리하지 못했습니다.');
     this.name = 'ApiError';
@@ -50,7 +47,6 @@ export class ApiError extends Error {
     this.code = code;
     this.invalidFields = invalidFields;
     this.requestId = requestId;
-    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -534,12 +530,6 @@ const executeRequest = async (options: ExecuteRequestOptions) => {
   return { response: retried, assertCurrent: throwIfAuthenticationEnded };
 };
 
-const parseRetryAfter = (value: string | null) => {
-  if (value === null || !/^\d{1,5}$/.test(value)) return null;
-  const seconds = Number(value);
-  return seconds <= 86_400 ? seconds : null;
-};
-
 const throwResponseError = async (response: Response): Promise<never> => {
   let payload: unknown;
 
@@ -567,7 +557,6 @@ const throwResponseError = async (response: Response): Promise<never> => {
     requestId: getResponseRequestId(response),
     code: payload.code,
     invalidFields: getInvalidFields(payload),
-    retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')),
   });
 };
 

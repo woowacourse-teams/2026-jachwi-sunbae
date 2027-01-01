@@ -15,11 +15,9 @@ import org.springframework.stereotype.Repository;
 public class JdbcMemberRepository implements MemberRepository {
 
     private final JdbcTemplate jdbcTemplate;
-    private final MemberFeedbackRepository feedback;
 
-    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate, final MemberFeedbackRepository feedback) {
+    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.feedback = feedback;
     }
 
     @Override
@@ -63,9 +61,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void mergeOwnedData(Long source, Long target, LocalDateTime mergedAt) {
-        // 유효한 접수만 이전하고 원래 회원의 미완료·만료 의견은 정리한다.
-        feedback.moveReceived(source, target, mergedAt);
-        feedback.hideMember(source, mergedAt);
+        jdbcTemplate.update("UPDATE feedback SET member_id = ? WHERE member_id = ?", target, source);
         // 사진의 복합 외래키는 매물 소유권 변경을 따라간다.
         jdbcTemplate.update("UPDATE properties SET member_id = ? WHERE member_id = ?", target, source);
         jdbcTemplate.update("UPDATE user_checklists SET member_id = ? WHERE member_id = ?", target, source);
@@ -123,7 +119,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void deleteOwnedData(final Long memberId, final LocalDateTime deletedAt) {
-        feedback.hideMember(memberId, deletedAt);
+        jdbcTemplate.update("DELETE FROM feedback WHERE member_id = ?", memberId);
         jdbcTemplate.update("""
                 UPDATE property_photos
                 SET deleted_at = ?

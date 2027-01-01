@@ -14,7 +14,7 @@ public final class ApiRequestPath {
     }
 
     public static boolean isFeedback(final HttpServletRequest request) {
-        return isWithin(request, "/api/feedbacks");
+        return isWithin(request, "/api/feedbacks") || isWithin(request, "/api/admin/feedbacks");
     }
 
     public static boolean isWithin(HttpServletRequest request, String boundary) {

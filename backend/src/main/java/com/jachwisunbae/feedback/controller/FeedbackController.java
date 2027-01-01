@@ -2,58 +2,50 @@ package com.jachwisunbae.feedback.controller;
 
 import com.jachwisunbae.auth.web.AuthenticatedMemberId;
 import com.jachwisunbae.common.web.ApiResponse;
-import com.jachwisunbae.feedback.controller.dto.request.FeedbackSubmissionRequest;
-import com.jachwisunbae.feedback.controller.dto.response.FeedbackReceiptResponse;
+import com.jachwisunbae.feedback.controller.dto.request.CreateFeedbackRequest;
+import com.jachwisunbae.feedback.controller.dto.response.FeedbackResponse;
+import com.jachwisunbae.feedback.domain.Feedback;
 import com.jachwisunbae.feedback.service.FeedbackService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Encoding;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/feedbacks")
-@Tag(name = "Feedback", description = "사용자 의견 접수 API")
-@SecurityRequirement(name = "bearerAuth")
 public class FeedbackController {
 
     private final FeedbackService service;
-    private final FeedbackRequestParser parser;
 
-    public FeedbackController(final FeedbackService service, final FeedbackRequestParser parser) {
+    public FeedbackController(final FeedbackService service) {
         this.service = service;
-        this.parser = parser;
     }
 
-    @PostMapping(
-            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
-            produces = MediaType.APPLICATION_JSON_VALUE
-    )
-    @Operation(summary = "사용자 의견 접수",
-            description = "익명 회원도 의견과 스크린샷을 보낼 수 있습니다. 입력·첨부 오류는 400, 인증 실패는 401, "
-                    + "접수 기록을 이용할 수 없으면 404, 요청 제한은 429(Retry-After), 저장 실패는 500을 반환합니다.")
-    @RequestBody(required = true, content = @Content(
-            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
-            schema = @Schema(implementation = FeedbackSubmissionRequest.class),
-            encoding = @Encoding(name = "feedback", contentType = MediaType.APPLICATION_JSON_VALUE)))
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "신규 접수")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "동일 요청의 기존 접수 결과")
-    public ResponseEntity<ApiResponse<FeedbackReceiptResponse>> submit(
-            @AuthenticatedMemberId final Long memberId,
-            final HttpServletRequest request) {
-        var command = parser.parse(request).toCommand();
-        var receipt = service.submit(memberId, command);
-        HttpStatus status = receipt.replay() ? HttpStatus.OK : HttpStatus.CREATED;
-        return ResponseEntity.status(status)
-                .body(ApiResponse.of("의견을 접수했어요.", FeedbackReceiptResponse.from(receipt)));
+    @PostMapping
+    @Operation(summary = "의견 접수")
+    public ResponseEntity<ApiResponse<UUID>> submit(@AuthenticatedMemberId final Long memberId,
+                                                     @Valid @RequestBody final CreateFeedbackRequest request) {
+        var feedback = new Feedback(request.type(), request.content());
+        boolean created = service.submit(memberId, request.submissionId(), feedback);
+        return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(ApiResponse.of(request.submissionId()));
+    }
+
+    @GetMapping
+    @Operation(summary = "내 의견 목록")
+    public ResponseEntity<ApiResponse<List<FeedbackResponse>>> findMine(@AuthenticatedMemberId final Long memberId,
+            @Min(0) @RequestParam(defaultValue = "0") final int page) {
+        var entries = service.findMine(memberId, page).stream().map(FeedbackResponse::from).toList();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(entries));
     }
 }

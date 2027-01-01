@@ -25,7 +25,7 @@ const MyMapPanelContent = ({ onClose }: { onClose: () => void }) => {
         onBack={onClose}
         hasBackButton={false}
         endSlot={
-          <ButtonLink variant="text" className={styles.feedback} to={MY_FEEDBACK_PATH} state={{ fromMy: true }}>
+          <ButtonLink variant="text" className={styles.feedback} to={MY_FEEDBACK_PATH}>
             <Icon name="inbox" size={16} />
             의견 보내기
             <Icon name="chevron-right" size={13} />

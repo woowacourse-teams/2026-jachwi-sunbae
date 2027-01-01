@@ -19,7 +19,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
@@ -33,7 +32,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -53,11 +51,6 @@ public class GlobalExceptionHandler {
         logJachwiException(exception, status, request);
         if (exception instanceof InvalidInputException invalid && invalid.getField() != null) {
             return response(status, code, List.of(new FieldErrorResponse(invalid.getField(), code.publicMessage())));
-        }
-        if (exception instanceof RateLimitExceededException limit && limit.getRetryAfterSeconds() != null) {
-            return ResponseEntity.status(status)
-                    .header(HttpHeaders.RETRY_AFTER, limit.getRetryAfterSeconds().toString())
-                    .body(new ErrorResponse(code.name(), code.publicMessage()));
         }
         return response(status, code);
     }
@@ -124,24 +117,18 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED);
     }
 
-    // 멀티파트 해석과 미디어 타입 검사는 Controller 진입 전에도 실패할 수 있다.
-    @ExceptionHandler({HttpMediaTypeNotSupportedException.class, MultipartException.class})
-    public ResponseEntity<ErrorResponse> handleRequestBodyError(
-            final Exception exception, final HttpServletRequest request) {
-        if (ApiRequestPath.isFeedback(request)) {
-            return exception instanceof MaxUploadSizeExceededException
-                    ? feedbackInputError(ErrorCode.FEEDBACK_INVALID_ATTACHMENT, "screenshots")
-                    : feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
-        }
-        if (exception instanceof MaxUploadSizeExceededException) {
-            log.info("Upload size limit exceeded");
-            return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PHOTO_FILE_TOO_LARGE);
-        }
-        if (exception instanceof HttpMediaTypeNotSupportedException) {
-            log.info("Request media type is not supported");
-            return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE);
-        }
-        return handleUnexpectedException(exception, request);
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(
+            final HttpMediaTypeNotSupportedException exception) {
+        log.info("Request media type is not supported");
+        return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(
+            final MaxUploadSizeExceededException exception) {
+        log.info("Upload size limit exceeded");
+        return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PHOTO_FILE_TOO_LARGE);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -159,15 +146,11 @@ public class GlobalExceptionHandler {
             final HttpServletRequest request) {
         if (ApiRequestPath.isFeedback(request)) {
             log.error("Unexpected feedback error: type={}", exception.getClass().getSimpleName());
-            return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.FEEDBACK_SUBMISSION_FAILED);
+            return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
         }
         RequestLoggingFilter.recordHandledServerError(request, exception);
         log.error("Unexpected server error: type={}", exception.getClass().getSimpleName(), exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
-    }
-
-    private ResponseEntity<ErrorResponse> feedbackInputError(final ErrorCode code, final String field) {
-        return response(HttpStatus.BAD_REQUEST, code, List.of(new FieldErrorResponse(field, code.publicMessage())));
     }
 
     private ResponseEntity<ErrorResponse> response(final HttpStatus status, final ErrorCode errorCode) {

@@ -12,7 +12,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.concurrent.Semaphore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -32,7 +31,6 @@ class FeedbackRequestFilter extends OncePerRequestFilter {
             .maximumSize(10_000)
             .expireAfterWrite(WINDOW)
             .build();
-    private final Semaphore requests = new Semaphore(4);
     private final ObjectMapper objectMapper;
 
     FeedbackRequestFilter(final ObjectMapper objectMapper) {
@@ -62,15 +60,7 @@ class FeedbackRequestFilter extends OncePerRequestFilter {
             reject(response, Math.max(1, Duration.ofNanos(WINDOW.toNanos() - (now - window.started())).toSeconds() + 1));
             return;
         }
-        if (!requests.tryAcquire()) {
-            reject(response, 5);
-            return;
-        }
-        try {
-            chain.doFilter(request, response);
-        } finally {
-            requests.release();
-        }
+        chain.doFilter(request, response);
     }
 
     private static String clientAddress(final HttpServletRequest request) {

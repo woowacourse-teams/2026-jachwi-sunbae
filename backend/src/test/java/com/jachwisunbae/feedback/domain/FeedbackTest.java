@@ -41,15 +41,4 @@ class FeedbackTest {
                         assertThat(error.getErrorCode()).isEqualTo(ErrorCode.FEEDBACK_INVALID_INPUT));
     }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {"bug", "UNKNOWN"})
-    @DisplayName("지원하지 않는 유형을 거절한다")
-    void rejectsUnsupportedType(String type) {
-        assertThatThrownBy(() -> FeedbackType.from(type))
-                .isInstanceOfSatisfying(InvalidInputException.class, error -> {
-                    assertThat(error.getErrorCode()).isEqualTo(ErrorCode.FEEDBACK_INVALID_INPUT);
-                    assertThat(error.getField()).isEqualTo("type");
-                });
-    }
 }

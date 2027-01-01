@@ -6,10 +6,11 @@ type Update = Parameters<Parameters<History['listen']>[0]>[0];
 const unsafeNavigationWarning =
   '일부 체크 항목을 저장하지 못했어요. 이대로 이동하면 저장되지 않은 입력을 잃을 수 있어요. 그래도 이동할까요?';
 
-type NavigationGuard = { shouldFlush: () => boolean } & (
-  | { flush: () => Promise<boolean>; onFlushFailure: () => void }
-  | { confirmNavigation: () => Promise<boolean>; onFlushFailure?: never }
-);
+type NavigationGuard = {
+  shouldFlush: () => boolean;
+  flush: () => Promise<boolean>;
+  onFlushFailure: () => void;
+};
 
 let activeGuard: NavigationGuard | null = null;
 
@@ -22,7 +23,6 @@ export const registerNavigationGuard = (guard: NavigationGuard) => {
 
 const shouldProceed = async (guard: NavigationGuard) => {
   try {
-    if ('confirmNavigation' in guard) return await guard.confirmNavigation();
     const saved = await guard.flush();
     return saved || window.confirm(unsafeNavigationWarning);
   } catch {
@@ -47,7 +47,7 @@ export const createGuardedHistory = (history: History): History => {
     void shouldProceed(guard)
       .then((proceed) => {
         if (proceed) navigate();
-        else guard.onFlushFailure?.();
+        else guard.onFlushFailure();
       })
       .finally(() => {
         navigationInProgress = false;
@@ -70,7 +70,7 @@ export const createGuardedHistory = (history: History): History => {
             bypassNextPop = true;
             history.go(pending.delta);
           } else {
-            pending.guard.onFlushFailure?.();
+            pending.guard.onFlushFailure();
           }
         })
         .finally(() => {

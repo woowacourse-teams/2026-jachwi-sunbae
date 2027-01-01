@@ -12,7 +12,6 @@ type ConfirmDialogProps = {
   title: string;
   description: ReactNode;
   confirmLabel: string;
-  cancelLabel?: string;
   isConfirming: boolean;
   returnFocusRef: RefObject<HTMLElement | null>;
   onCancel: () => void;
@@ -27,7 +26,6 @@ const ConfirmDialog = ({
   title,
   description,
   confirmLabel,
-  cancelLabel = '취소',
   isConfirming,
   returnFocusRef,
   onCancel,
@@ -88,7 +86,7 @@ const ConfirmDialog = ({
       {children}
       <div className={styles.actions}>
         <Button ref={cancelButtonRef} variant="secondary" disabled={isConfirming} onClick={onCancel}>
-          {cancelLabel}
+          취소
         </Button>
         <Button
           variant={tone === 'danger' ? 'danger' : 'primary'}

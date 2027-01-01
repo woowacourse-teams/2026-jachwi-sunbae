@@ -80,12 +80,9 @@ public enum ErrorCode {
 
     // 사진
     FEEDBACK_INVALID_INPUT("의견 입력을 확인해 주세요."),
-    FEEDBACK_INVALID_ATTACHMENT("첨부한 스크린샷을 확인해 주세요."),
     FEEDBACK_SUBMISSION_MISMATCH("이 제출 식별자로 다른 의견을 보낼 수 없어요."),
-    FEEDBACK_SUBMISSION_IN_PROGRESS("같은 의견을 보내는 중이에요. 잠시 후 다시 시도해 주세요."),
     FEEDBACK_NOT_AVAILABLE("이 의견 접수를 이용할 수 없어요."),
     FEEDBACK_REQUEST_LIMIT_EXCEEDED("잠시 후 의견을 다시 보내 주세요."),
-    FEEDBACK_SUBMISSION_FAILED("의견 접수를 확인하지 못했어요."),
 
     PHOTO_NOT_FOUND("사진을 찾을 수 없습니다."),
     PHOTO_LIMIT_EXCEEDED("등록할 수 있는 사진 개수를 초과했습니다."),

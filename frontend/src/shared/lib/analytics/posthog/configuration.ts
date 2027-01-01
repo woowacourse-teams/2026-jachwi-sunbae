@@ -61,8 +61,7 @@ export const getPostHogOptions = (
     maskCapturedNetworkRequestFn: (request) =>
       request.name.includes('/api/members/me/notification-devices/') ||
       request.name.includes('/api/admin') ||
-      request.name.includes(FEEDBACK_API_PATH) ||
-      request.name.startsWith('blob:')
+      request.name.includes(FEEDBACK_API_PATH)
         ? null
         : request,
   },
