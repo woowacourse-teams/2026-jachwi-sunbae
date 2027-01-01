@@ -1,0 +1,3 @@
+M	frontend/src/features/property/ui/property-checklist/PropertyChecklist.tsx
+M	frontend/src/features/property/ui/property-checklist/PropertyChecklistItemControl.tsx
+M	frontend/src/pages/property-detail/ui/property-checklist-section/PropertyChecklistSection.styles.ts

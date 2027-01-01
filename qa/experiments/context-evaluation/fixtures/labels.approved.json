@@ -1,0 +1,107 @@
+{
+  "datasetVersion": "0.1.0",
+  "review": {
+    "status": "approved",
+    "reviewedAt": "2026-12-25T23:28:53+09:00"
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "required": [
+        {
+          "scenarioId": "F02-S01",
+          "priority": "high"
+        }
+      ],
+      "related": [
+        {
+          "scenarioId": "F02-S03"
+        },
+        {
+          "scenarioId": "F06-S01"
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "required": [],
+      "related": [
+        {
+          "scenarioId": "F02-S01"
+        },
+        {
+          "scenarioId": "F03-S01"
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "required": [
+        {
+          "scenarioId": "F06-S01",
+          "priority": "medium"
+        }
+      ],
+      "related": []
+    },
+    {
+      "id": "C04",
+      "required": [],
+      "related": []
+    },
+    {
+      "id": "C05",
+      "required": [
+        {
+          "scenarioId": "F02-S01",
+          "priority": "high"
+        },
+        {
+          "scenarioId": "F06-S01",
+          "priority": "medium"
+        }
+      ],
+      "related": [
+        {
+          "scenarioId": "F02-S02"
+        },
+        {
+          "scenarioId": "F02-S03"
+        }
+      ]
+    },
+    {
+      "id": "C06",
+      "required": [],
+      "related": []
+    },
+    {
+      "id": "C07",
+      "required": [],
+      "related": []
+    },
+    {
+      "id": "C08",
+      "required": [],
+      "related": [
+        {
+          "scenarioId": "F02-S03"
+        }
+      ]
+    },
+    {
+      "id": "C09",
+      "required": [
+        {
+          "scenarioId": "F03-S01",
+          "priority": "high"
+        }
+      ],
+      "related": [
+        {
+          "scenarioId": "F02-S01"
+        }
+      ]
+    }
+  ]
+}

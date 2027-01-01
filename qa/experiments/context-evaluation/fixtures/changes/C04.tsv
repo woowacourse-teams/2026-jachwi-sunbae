@@ -1,0 +1,6 @@
+M	frontend/eslint.legacy-effects.mjs
+M	frontend/src/features/property/ui/property-photo-viewer/PropertyPhotoViewer.tsx
+M	frontend/src/pages/design-records/RecordsMapProvider.tsx
+M	frontend/src/pages/design-records/ui/record-list/RecordCardMenu.tsx
+M	frontend/src/pages/neighborhood-preview/NeighborhoodPreviewPage.tsx
+M	frontend/src/shared/ui/tooltip/Tooltip.tsx

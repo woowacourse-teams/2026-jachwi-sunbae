@@ -1,0 +1,6 @@
+M	backend/docs/README.md
+M	backend/docs/guides/local-development.md
+A	backend/docs/operations/rental-import-reliability.md
+M	backend/src/main/java/com/jachwisunbae/rental/repository/JdbcAdminDongRentRepository.java
+M	backend/src/main/java/com/jachwisunbae/rental/service/AdminLegalDongImportService.java
+M	backend/src/test/java/com/jachwisunbae/rental/service/RentalImportServiceTest.java

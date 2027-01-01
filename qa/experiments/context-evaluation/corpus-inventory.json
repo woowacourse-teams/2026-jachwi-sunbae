@@ -1,0 +1,107 @@
+{
+  "version": "0.1.0",
+  "fileFilters": {
+    "excluded": [
+      "Test, spec, and story file suffixes",
+      "__tests__, fixtures, and mocks path segments"
+    ],
+    "included": [
+      "Markdown under docs/product and qa/docs/scenarios",
+      "TypeScript, JavaScript, CSS, Java, Kotlin, Swift, Objective-C and XML under the selected frontend and mobile source scopes",
+      "Java under backend/src/main/java",
+      "JavaScript and TypeScript under frontend/webpack",
+      "frontend/package.json and backend/src/main/resources/application*.yml or application*.yaml"
+    ]
+  },
+  "rows": [
+    {
+      "id": "C01",
+      "split": "holdout",
+      "head": "e164ccbac2e21952447d29d300202cff92910138",
+      "files": 1188,
+      "bytes": 3707977,
+      "rawDiffBytes": 53585
+    },
+    {
+      "id": "C02",
+      "split": "calibration",
+      "head": "321284f11c9df623b7610ce6d81050abe25c1f10",
+      "files": 1075,
+      "bytes": 3199899,
+      "rawDiffBytes": 21185
+    },
+    {
+      "id": "C03",
+      "split": "calibration",
+      "head": "0a3ab869fec75ed6cadbdc92f294e21f4dc18c33",
+      "files": 1163,
+      "bytes": 3600406,
+      "rawDiffBytes": 3644
+    },
+    {
+      "id": "C04",
+      "split": "holdout",
+      "head": "85a4ff37541c37cfb446be74de4f61bee045463a",
+      "files": 1169,
+      "bytes": 3623755,
+      "rawDiffBytes": 10511
+    },
+    {
+      "id": "C05",
+      "split": "holdout",
+      "head": "c5511464ede0f23053c1d786a649c85f8c13b7be",
+      "files": 1110,
+      "bytes": 3346183,
+      "rawDiffBytes": 430478
+    },
+    {
+      "id": "C06",
+      "split": "calibration",
+      "head": "5012d48c5818e50c70551a88327daaeed585c10e",
+      "files": 1188,
+      "bytes": 3701789,
+      "rawDiffBytes": 1939
+    },
+    {
+      "id": "C07",
+      "split": "calibration",
+      "head": "4fb875fb9d9fa7170f09000f8fb55babbee29c51",
+      "files": 1188,
+      "bytes": 3702388,
+      "rawDiffBytes": 39662
+    },
+    {
+      "id": "C08",
+      "split": "holdout",
+      "head": "0474096a834c88a4c759bd8c0dee5dcf4f0939b2",
+      "files": 1185,
+      "bytes": 3687594,
+      "rawDiffBytes": 12731
+    },
+    {
+      "id": "C09",
+      "split": "holdout",
+      "head": "16a56bdeeb6b97374d11e01e0acdd531836a9570",
+      "files": 926,
+      "bytes": 2584799,
+      "rawDiffBytes": 23908
+    }
+  ],
+  "uniqueHeadCorpusBlobs": 2014,
+  "uniqueHeadCorpusBytes": 8641753,
+  "scopes": [
+    "docs/product",
+    "qa/docs/scenarios",
+    "frontend/src",
+    "frontend/webpack",
+    "frontend/package.json",
+    "backend/src/main/java",
+    "backend/src/main/resources",
+    "mobile/src",
+    "mobile/App.tsx",
+    "mobile/android/app/src",
+    "mobile/ios"
+  ],
+  "measurement": "raw tracked Git blob bytes before redaction, serialization, or tokenization; no external calls",
+  "rawDiffMeasurement": "bytes of the locally frozen QA-04 patch before redaction"
+}

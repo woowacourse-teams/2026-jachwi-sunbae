@@ -1,0 +1,8 @@
+M	backend/src/main/java/com/jachwisunbae/auth/config/AuthConfig.java
+M	backend/src/main/java/com/jachwisunbae/auth/service/AuthService.java
+M	backend/src/main/java/com/jachwisunbae/auth/service/OAuthAuthenticationService.java
+M	backend/src/main/java/com/jachwisunbae/auth/token/JwtTokenProvider.java
+D	backend/src/main/java/com/jachwisunbae/auth/token/RefreshTokenProvider.java
+M	backend/src/test/java/com/jachwisunbae/auth/acceptance/AnonymousAuthenticationAcceptanceTest.java
+M	backend/src/test/java/com/jachwisunbae/auth/token/JwtTokenProviderTest.java
+M	backend/src/test/java/com/jachwisunbae/member/acceptance/MemberDeletionAcceptanceTest.java

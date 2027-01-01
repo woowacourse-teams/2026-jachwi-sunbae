@@ -1,0 +1,95 @@
+{
+  "datasetVersion": "0.1.0",
+  "catalog": [
+    {
+      "id": "F02-S01",
+      "docPath": "qa/docs/scenarios/F02-S01-property-create.md",
+      "testPath": "qa/tests/F02-S01-property-create.spec.ts"
+    },
+    {
+      "id": "F02-S02",
+      "docPath": "qa/docs/scenarios/F02-S02-property-create-missing-amount.md",
+      "testPath": "qa/tests/F02-S02-property-create-missing-amount.spec.ts"
+    },
+    {
+      "id": "F02-S03",
+      "docPath": "qa/docs/scenarios/F02-S03-property-create-default-location.md",
+      "testPath": "qa/tests/F02-S03-property-create-default-location.spec.ts"
+    },
+    {
+      "id": "F03-S01",
+      "docPath": "qa/docs/scenarios/F03-S01-property-access-other-member.md",
+      "testPath": "qa/tests/F03-S01-property-access-other-member.spec.ts"
+    },
+    {
+      "id": "F06-S01",
+      "docPath": "qa/docs/scenarios/F06-S01-check-status-progress.md",
+      "testPath": "qa/tests/F06-S01-check-status-progress.spec.ts"
+    }
+  ],
+  "cases": [
+    {
+      "id": "C01",
+      "base": "36f3b34c6963d648cd48ac01e36907d2b97dfc7d",
+      "head": "e164ccbac2e21952447d29d300202cff92910138",
+      "split": "holdout",
+      "changedPaths": "changes/C01.tsv"
+    },
+    {
+      "id": "C02",
+      "base": "eed07d0ff38a5eff2b515387d7d1e7eb5867b0bd",
+      "head": "321284f11c9df623b7610ce6d81050abe25c1f10",
+      "split": "calibration",
+      "changedPaths": "changes/C02.tsv"
+    },
+    {
+      "id": "C03",
+      "base": "73b9f5f9f7f2062a75cbcf9fd44e8b51acb7744f",
+      "head": "0a3ab869fec75ed6cadbdc92f294e21f4dc18c33",
+      "split": "calibration",
+      "changedPaths": "changes/C03.tsv"
+    },
+    {
+      "id": "C04",
+      "base": "9cf76321253938d79bc52e1cf3e0a23930da2298",
+      "head": "85a4ff37541c37cfb446be74de4f61bee045463a",
+      "split": "holdout",
+      "changedPaths": "changes/C04.tsv"
+    },
+    {
+      "id": "C05",
+      "base": "f4b29e48497f0c4191539cedc4fae34f3d48cd8d",
+      "head": "c5511464ede0f23053c1d786a649c85f8c13b7be",
+      "split": "holdout",
+      "changedPaths": "changes/C05.tsv"
+    },
+    {
+      "id": "C06",
+      "base": "be8d5443bc9a9bfc91bbacd5711d1f5f154cde04",
+      "head": "5012d48c5818e50c70551a88327daaeed585c10e",
+      "split": "calibration",
+      "changedPaths": "changes/C06.tsv"
+    },
+    {
+      "id": "C07",
+      "base": "be8d5443bc9a9bfc91bbacd5711d1f5f154cde04",
+      "head": "4fb875fb9d9fa7170f09000f8fb55babbee29c51",
+      "split": "calibration",
+      "changedPaths": "changes/C07.tsv"
+    },
+    {
+      "id": "C08",
+      "base": "bd95478e585f6dd4cfd56d530fd9b6fe08deafc1",
+      "head": "0474096a834c88a4c759bd8c0dee5dcf4f0939b2",
+      "split": "holdout",
+      "changedPaths": "changes/C08.tsv"
+    },
+    {
+      "id": "C09",
+      "base": "86fa2438250641e9559004fb518b868e002cf0bd",
+      "head": "16a56bdeeb6b97374d11e01e0acdd531836a9570",
+      "split": "holdout",
+      "changedPaths": "changes/C09.tsv"
+    }
+  ]
+}

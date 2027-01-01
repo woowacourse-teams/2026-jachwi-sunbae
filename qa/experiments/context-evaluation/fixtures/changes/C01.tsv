@@ -1,0 +1,16 @@
+M	frontend/docs/FRONTEND_CONVENTIONS.md
+A	frontend/docs/structure-review.md
+M	frontend/src/features/auth/api/apiClient.ts
+M	frontend/src/features/map/hooks/useNaverPanoramaSdk.ts
+M	frontend/src/features/map/lib/naverMapEngine.ts
+M	frontend/src/features/map/lib/naverRoadview.ts
+M	frontend/src/pages/design-records/RecordsMapProvider.tsx
+M	frontend/src/pages/design-records/hooks/useQuickCreateProperty.ts
+M	frontend/test/features/auth/api/apiClient.test.ts
+M	frontend/test/features/auth/lib/nativeAuthBridge.test.ts
+M	frontend/test/features/map/lib/naverMapEngine.test.ts
+A	frontend/test/features/property/ui/PropertyForm.test.tsx
+M	frontend/test/pages/design-records/DesignRecordsPage.test.tsx
+A	frontend/test/pages/design-records/hooks/useQuickCreateProperty.test.ts
+M	frontend/test/pages/property-detail/PropertyRoadview.test.tsx
+A	frontend/test/scripts/dependencies.test.ts
