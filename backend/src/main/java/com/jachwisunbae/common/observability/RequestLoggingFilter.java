@@ -73,7 +73,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         String requestId = UUID.randomUUID().toString();
         long startedAt = System.nanoTime();
         Throwable failure = null;
-        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
+        if (ApiRequestPath.isFeedback(request)) {
             logFeedbackRequest(request, response, chain, requestId, startedAt, previousContext);
             return;
         }

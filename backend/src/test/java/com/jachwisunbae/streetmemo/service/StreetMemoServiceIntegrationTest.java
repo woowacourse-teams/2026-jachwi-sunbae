@@ -16,6 +16,7 @@ import com.jachwisunbae.common.exception.client.ResourceNotFoundException;
 import com.jachwisunbae.common.exception.errorcode.ErrorCode;
 import com.jachwisunbae.common.exception.server.DataInconsistencyException;
 import com.jachwisunbae.member.repository.JdbcMemberRepository;
+import com.jachwisunbae.member.repository.MemberFeedbackRepository;
 import com.jachwisunbae.member.service.MemberService;
 import com.jachwisunbae.streetmemo.domain.StreetMemoPreference;
 import com.jachwisunbae.streetmemo.repository.JdbcStreetMemoRepository;
@@ -187,6 +188,11 @@ class StreetMemoServiceIntegrationTest {
     @EnableTransactionManagement
     @Import({StreetMemoService.class, MemberService.class, JdbcMemberRepository.class})
     static class TestConfig {
+
+        @Bean
+        MemberFeedbackRepository memberFeedbackRepository() {
+            return mock(MemberFeedbackRepository.class);
+        }
 
         @Bean
         RefreshTokenRepository refreshTokenRepository() {

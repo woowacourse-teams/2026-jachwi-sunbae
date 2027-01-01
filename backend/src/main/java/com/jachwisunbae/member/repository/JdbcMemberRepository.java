@@ -4,7 +4,6 @@ import com.jachwisunbae.member.entity.Member;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -16,11 +15,11 @@ import org.springframework.stereotype.Repository;
 public class JdbcMemberRepository implements MemberRepository {
 
     private final JdbcTemplate jdbcTemplate;
-    private final List<MemberDataLifecycle> lifecycle;
+    private final MemberFeedbackRepository feedback;
 
-    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate, final List<MemberDataLifecycle> lifecycle) {
+    public JdbcMemberRepository(final JdbcTemplate jdbcTemplate, final MemberFeedbackRepository feedback) {
         this.jdbcTemplate = jdbcTemplate;
-        this.lifecycle = List.copyOf(lifecycle);
+        this.feedback = feedback;
     }
 
     @Override
@@ -64,7 +63,9 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void mergeOwnedData(Long source, Long target, LocalDateTime mergedAt) {
-        lifecycle.forEach(domain -> domain.merge(source, target, mergedAt));
+        // 유효한 접수만 이전하고 원래 회원의 미완료·만료 의견은 정리한다.
+        feedback.moveReceived(source, target, mergedAt);
+        feedback.hideMember(source, mergedAt);
         // 사진의 복합 외래키는 매물 소유권 변경을 따라간다.
         jdbcTemplate.update("UPDATE properties SET member_id = ? WHERE member_id = ?", target, source);
         jdbcTemplate.update("UPDATE user_checklists SET member_id = ? WHERE member_id = ?", target, source);
@@ -122,7 +123,7 @@ public class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public void deleteOwnedData(final Long memberId, final LocalDateTime deletedAt) {
-        lifecycle.forEach(domain -> domain.withdraw(memberId, deletedAt));
+        feedback.hideMember(memberId, deletedAt);
         jdbcTemplate.update("""
                 UPDATE property_photos
                 SET deleted_at = ?

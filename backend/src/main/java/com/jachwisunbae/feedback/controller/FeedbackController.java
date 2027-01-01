@@ -12,9 +12,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
-import java.io.IOException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,11 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FeedbackController {
 
     private final FeedbackService service;
-    private final FeedbackUpload upload;
+    private final FeedbackRequestParser parser;
 
-    public FeedbackController(final FeedbackService service, final FeedbackUpload upload) {
+    public FeedbackController(final FeedbackService service, final FeedbackRequestParser parser) {
         this.service = service;
-        this.upload = upload;
+        this.parser = parser;
     }
 
     @PostMapping(
@@ -51,9 +49,8 @@ public class FeedbackController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "동일 요청의 기존 접수 결과")
     public ResponseEntity<ApiResponse<FeedbackReceiptResponse>> submit(
             @AuthenticatedMemberId final Long memberId,
-            final HttpServletRequest request)
-            throws ServletException, IOException {
-        var command = upload.parse(request.getParts()).toCommand();
+            final HttpServletRequest request) {
+        var command = parser.parse(request).toCommand();
         var receipt = service.submit(memberId, command);
         HttpStatus status = receipt.replay() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status)

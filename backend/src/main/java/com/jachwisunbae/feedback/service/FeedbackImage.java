@@ -1,189 +1,96 @@
 package com.jachwisunbae.feedback.service;
 
-import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_INVALID_ATTACHMENT;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
 
-import com.jachwisunbae.common.exception.client.InvalidInputException;
 import com.jachwisunbae.common.exception.server.InternalSystemException;
 import com.jachwisunbae.feedback.domain.FeedbackAttachment;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
+import java.awt.image.IndexColorModel;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.zip.CRC32;
+import java.nio.BufferOverflowException;
 import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 record FeedbackImage(FeedbackAttachment attachment, byte[] bytes) {
 
-    static final int MAX_BYTES = 5 * 1024 * 1024;
-    private static final long MAX_PIXELS = 20_000_000;
-
-    private record Decoded(BufferedImage pixels, String format) {
-    }
+    private static final double RESIZE_RATIO = 0.8;
 
     static FeedbackImage sanitize(final byte[] bytes, final int index, final String key) {
-        Decoded decoded = decode(bytes, index);
-        BufferedImage image = decoded.pixels();
-        boolean jpeg = decoded.format().equals("jpeg");
-        BufferedImage pixels = new BufferedImage(image.getWidth(), image.getHeight(),
-                !jpeg && image.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        DecodedScreenshot decoded = DecodedScreenshot.decode(bytes, index);
+        String format = decoded.format().equals("jpeg") ? "jpeg" : "png";
+        BufferedImage original = decoded.pixels();
+        BufferedImage pixels = original;
+        // 색상표 PNG는 RGB로 펼치면 같은 해상도에서도 용량이 크게 늘어난다.
+        if (!(original.getColorModel() instanceof IndexColorModel)) {
+            pixels = render(original, original.getWidth(), original.getHeight());
+        }
+        while (true) {
+            try {
+                byte[] encoded = encode(pixels, format);
+                var attachment = new FeedbackAttachment("image/" + format, encoded.length, key);
+                return new FeedbackImage(attachment, encoded);
+            } catch (BufferOverflowException tooLarge) {
+                if (pixels.getWidth() == 1 && pixels.getHeight() == 1) {
+                    throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷을 축소할 수 없습니다.");
+                }
+                // 원본에서 다시 그려 반복 축소에 따른 화질 손실을 줄인다.
+                int width = Math.max(1, (int) (pixels.getWidth() * RESIZE_RATIO));
+                int height = Math.max(1, (int) (pixels.getHeight() * RESIZE_RATIO));
+                pixels = render(original, width, height);
+            }
+        }
+    }
+
+    private static BufferedImage render(final BufferedImage source, final int width, final int height) {
+        int type = source.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        var pixels = new BufferedImage(width, height, type);
         var graphics = pixels.createGraphics();
         try {
-            graphics.drawImage(image, 0, 0, null);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, 0, 0, width, height, null);
         } finally {
             graphics.dispose();
         }
-        String format = jpeg ? "jpeg" : "png";
+        return pixels;
+    }
+
+    private static byte[] encode(final BufferedImage pixels, final String format) {
+        // 원본 메타데이터를 전달하지 않고 픽셀만 다시 저장한다.
         var buffer = new ByteArrayOutputStream();
-        try (var output = new MemoryCacheImageOutputStream(buffer) {
-
-            @Override
-            public void write(final int value) throws IOException {
-                checkSize(1);
-                super.write(value);
-            }
-
-            @Override
-            public void write(final byte[] data, final int offset, final int length) throws IOException {
-                checkSize(length);
-                super.write(data, offset, length);
-            }
-
-            private void checkSize(final int length) throws IOException {
-                if (getStreamPosition() + length > MAX_BYTES) {
-                    throw invalid(index);
-                }
-            }
-        }) {
-            // 표준 writer로 픽셀만 다시 저장해 EXIF와 파일 메타데이터를 제거한다.
+        try (var output = new LimitedImageOutput(buffer)) {
             if (!ImageIO.write(pixels, format, output)) {
                 throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷 인코딩에 실패했습니다.");
             }
         } catch (IOException exception) {
-            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷 인코딩에 실패했습니다.");
+            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷 인코딩에 실패했습니다.", exception);
         }
-        if (buffer.size() == 0 || buffer.size() > MAX_BYTES) {
-            throw invalid(index);
-        }
-        var attachment = new FeedbackAttachment("image/" + format, buffer.size(), key);
-        return new FeedbackImage(attachment, buffer.toByteArray());
+        return buffer.toByteArray();
     }
 
-    private static Decoded decode(final byte[] bytes, final int index) {
-        try (InputStream input = new ByteArrayInputStream(bytes);
-             var stream = new MemoryCacheImageInputStream(input)) {
-            var readers = ImageIO.getImageReaders(stream);
-            if (!readers.hasNext()) {
-                throw invalid(index);
-            }
-            var reader = readers.next();
-            try {
-                reader.setInput(stream, false, true);
-                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-                if (!validContainer(bytes, format)) {
-                    throw invalid(index);
-                }
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                if (width <= 0 || height <= 0 || (long) width * height > MAX_PIXELS) {
-                    throw invalid(index);
-                }
-                AtomicBoolean warning = new AtomicBoolean();
-                reader.addIIOReadWarningListener((source, message) -> warning.set(true));
-                BufferedImage image = reader.read(0);
-                if (image == null || warning.get()) {
-                    throw invalid(index);
-                }
-                return new Decoded(image, format);
-            } finally {
-                reader.dispose();
-            }
-        } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException exception) {
-            throw invalid(index);
+    private static final class LimitedImageOutput extends MemoryCacheImageOutputStream {
+
+        private LimitedImageOutput(final ByteArrayOutputStream buffer) {
+            super(buffer);
         }
-    }
 
-    private static boolean validContainer(final byte[] bytes, final String format) {
-        return switch (format) {
-            case "jpeg" -> bytes.length >= 4 && bytes[bytes.length - 2] == (byte) 0xff
-                    && bytes[bytes.length - 1] == (byte) 0xd9;
-            case "png" -> validStaticPng(bytes);
-            case "webp" -> validStaticWebp(bytes);
-            default -> false;
-        };
-    }
-
-    // 일부 reader는 첫 프레임만 반환한다. 컨테이너의 애니메이션 표시를 읽어 정적 파일만 허용한다.
-    private static boolean validStaticPng(final byte[] bytes) {
-        int offset = 8;
-        while (offset <= bytes.length - 12) {
-            long length = uint32(bytes, offset, true);
-            int type = offset + 4;
-            long next = offset + length + 12;
-            if (next > bytes.length || !validPngChecksum(bytes, type, (int) length)) {
-                return false;
-            }
-            if (chunk(bytes, type, "IEND")) {
-                return length == 0 && next == bytes.length;
-            }
-            if (chunk(bytes, type, "acTL") || chunk(bytes, type, "fcTL") || chunk(bytes, type, "fdAT")) {
-                return false;
-            }
-            offset = (int) next;
+        @Override
+        public void write(final int value) throws IOException {
+            checkSize(1);
+            super.write(value);
         }
-        return false;
-    }
 
-    private static boolean validStaticWebp(final byte[] bytes) {
-        if (bytes.length < 12 || uint32(bytes, 4, false) + 8 != bytes.length) {
-            return false;
+        @Override
+        public void write(final byte[] data, final int offset, final int length) throws IOException {
+            checkSize(length);
+            super.write(data, offset, length);
         }
-        int offset = 12;
-        while (offset <= bytes.length - 8) {
-            long length = uint32(bytes, offset + 4, false);
-            long next = offset + length + 8 + length % 2;
-            if (next > bytes.length || isAnimatedWebpChunk(bytes, offset, length)) {
-                return false;
-            }
-            offset = (int) next;
-        }
-        return offset == bytes.length;
-    }
 
-    private static boolean isAnimatedWebpChunk(final byte[] bytes, final int offset, final long length) {
-        return chunk(bytes, offset, "ANIM") || chunk(bytes, offset, "ANMF")
-                || (chunk(bytes, offset, "VP8X") && length > 0 && (bytes[offset + 8] & 2) != 0);
-    }
-
-    private static long uint32(final byte[] bytes, final int offset, final boolean bigEndian) {
-        long result = 0;
-        for (int i = 0; i < 4; i++) {
-            result = (result << 8) | (bytes[offset + (bigEndian ? i : 3 - i)] & 255L);
-        }
-        return result;
-    }
-
-    private static boolean chunk(final byte[] bytes, final int offset, final String name) {
-        for (int i = 0; i < 4; i++) {
-            if (bytes[offset + i] != name.charAt(i)) {
-                return false;
+        private void checkSize(final int length) throws IOException {
+            if (getStreamPosition() + length > FeedbackAttachment.MAX_BYTES) {
+                throw new BufferOverflowException();
             }
         }
-        return true;
-    }
-
-    private static InvalidInputException invalid(final int index) {
-        return InvalidInputException.forField(FEEDBACK_INVALID_ATTACHMENT, "screenshots[" + index + "]");
-    }
-
-    private static boolean validPngChecksum(final byte[] bytes, final int offset, final int length) {
-        CRC32 checksum = new CRC32();
-        checksum.update(bytes, offset, length + 4);
-        return checksum.getValue() == uint32(bytes, offset + length + 4, true);
     }
 }

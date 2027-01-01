@@ -15,7 +15,6 @@ import com.jachwisunbae.common.exception.server.ServiceUnavailableException;
 import com.jachwisunbae.common.exception.server.UpstreamServiceException;
 import com.jachwisunbae.common.observability.RequestLoggingFilter;
 import com.jachwisunbae.common.web.ApiRequestPath;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -125,24 +124,24 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED);
     }
 
-    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(
-            final HttpMediaTypeNotSupportedException exception) {
-        if (isFeedbackRequest()) {
-            return feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
+    // 멀티파트 해석과 미디어 타입 검사는 Controller 진입 전에도 실패할 수 있다.
+    @ExceptionHandler({HttpMediaTypeNotSupportedException.class, MultipartException.class})
+    public ResponseEntity<ErrorResponse> handleRequestBodyError(
+            final Exception exception, final HttpServletRequest request) {
+        if (ApiRequestPath.isFeedback(request)) {
+            return exception instanceof MaxUploadSizeExceededException
+                    ? feedbackInputError(ErrorCode.FEEDBACK_INVALID_ATTACHMENT, "screenshots")
+                    : feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
         }
-        log.info("Request media type is not supported");
-        return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE);
-    }
-
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ErrorResponse> handleMaxUploadSize(
-            final MaxUploadSizeExceededException exception) {
-        if (isFeedbackRequest()) {
-            return feedbackInputError(ErrorCode.FEEDBACK_INVALID_ATTACHMENT, "screenshots");
+        if (exception instanceof MaxUploadSizeExceededException) {
+            log.info("Upload size limit exceeded");
+            return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PHOTO_FILE_TOO_LARGE);
         }
-        log.info("Upload size limit exceeded");
-        return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PHOTO_FILE_TOO_LARGE);
+        if (exception instanceof HttpMediaTypeNotSupportedException) {
+            log.info("Request media type is not supported");
+            return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+        }
+        return handleUnexpectedException(exception, request);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -158,10 +157,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpectedException(
             final Exception exception,
             final HttpServletRequest request) {
-        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
-            if (exception instanceof MultipartException || exception instanceof ServletException) {
-                return feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
-            }
+        if (ApiRequestPath.isFeedback(request)) {
             log.error("Unexpected feedback error: type={}", exception.getClass().getSimpleName());
             return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.FEEDBACK_SUBMISSION_FAILED);
         }
@@ -172,11 +168,6 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ErrorResponse> feedbackInputError(final ErrorCode code, final String field) {
         return response(HttpStatus.BAD_REQUEST, code, List.of(new FieldErrorResponse(field, code.publicMessage())));
-    }
-
-    private boolean isFeedbackRequest() {
-        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                && ApiRequestPath.isWithin(attributes.getRequest(), "/api/feedbacks");
     }
 
     private ResponseEntity<ErrorResponse> response(final HttpStatus status, final ErrorCode errorCode) {
@@ -231,7 +222,7 @@ public class GlobalExceptionHandler {
     private void logJachwiException(final JachwiException exception, final HttpStatus status,
                                     final HttpServletRequest request) {
         // 의견에는 요청 본문이나 저장소 키가 예외 원인에 포함될 수 있다.
-        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
+        if (ApiRequestPath.isFeedback(request)) {
             return;
         }
         if (status.is5xxServerError()) {

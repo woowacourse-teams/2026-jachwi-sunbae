@@ -4,6 +4,7 @@ import com.jachwisunbae.feedback.domain.Feedback;
 import com.jachwisunbae.feedback.domain.FeedbackAttachment;
 import com.jachwisunbae.feedback.domain.FeedbackStatus;
 import com.jachwisunbae.feedback.domain.FeedbackSubmission;
+import com.jachwisunbae.member.repository.MemberFeedbackRepository;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -13,7 +14,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class FeedbackRepository {
+public class FeedbackRepository implements MemberFeedbackRepository {
 
     private static final String HIDE = """
             UPDATE feedback f LEFT JOIN feedback_attachment a ON a.feedback_id = f.id
@@ -82,6 +83,7 @@ public class FeedbackRepository {
                 """, feedback.type().name(), feedback.content(), now, expiresAt, now, id, uploadNo, now) == 1;
     }
 
+    @Override
     public void moveReceived(final long source, final long target, final LocalDateTime now) {
         jdbc.update("""
                 UPDATE feedback SET member_id = ?, updated_at = ?
@@ -89,6 +91,7 @@ public class FeedbackRepository {
                 """, target, now, source, now);
     }
 
+    @Override
     public void hideMember(final long memberId, final LocalDateTime now) {
         jdbc.update(HIDE + " WHERE f.member_id = ? AND f.status <> 'HIDDEN'",
                 now, now.plus(FeedbackAttachment.CLEANUP_DELAY), memberId);

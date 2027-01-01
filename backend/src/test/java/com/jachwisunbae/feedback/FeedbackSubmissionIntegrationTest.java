@@ -200,6 +200,27 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("의견 파트가 중복되거나 스크린샷이 3장 또는 장당 5MiB를 초과하면 접수를 시작하지 않는다")
+    void rejectsInvalidPartsBeforeReception() throws Exception {
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        var duplicate = request(id, "의견").part(metadata("{}"));
+        mvc.perform(authenticated(member, duplicate))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FEEDBACK_INVALID_INPUT"));
+        byte[] file = png();
+        mvc.perform(authenticated(member, request(id, "의견", file, file, file, file)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("screenshots"));
+        mvc.perform(authenticated(member, request(id, "의견", file, new byte[5 * 1024 * 1024 + 1])))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("screenshots[1]"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback", Integer.class)).isZero();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
     @DisplayName("일부 첨부 저장에 실패하면 다른 경로로 재시도하고 이전 파일만 삭제한다")
     void validatesFilesAndRetriesPartialUploadUsingNewObjectKeys() throws Exception {
         var member = login();

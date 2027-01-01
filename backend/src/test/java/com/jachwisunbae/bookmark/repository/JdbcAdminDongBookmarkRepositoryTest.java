@@ -2,10 +2,10 @@ package com.jachwisunbae.bookmark.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.jachwisunbae.feedback.repository.FeedbackRepository;
 import com.jachwisunbae.member.repository.JdbcMemberRepository;
 import com.jachwisunbae.support.MySqlJdbcTest;
 import java.time.LocalDateTime;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ class JdbcAdminDongBookmarkRepositoryTest {
     @BeforeEach
     void setUp() {
         repository = new JdbcAdminDongBookmarkRepository(jdbcTemplate);
-        memberRepository = new JdbcMemberRepository(jdbcTemplate, List.of());
+        memberRepository = new JdbcMemberRepository(jdbcTemplate, new FeedbackRepository(jdbcTemplate));
         insertMember(MEMBER_ID);
         insertMember(OTHER_MEMBER_ID);
     }

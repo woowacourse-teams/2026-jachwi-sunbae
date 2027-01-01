@@ -61,34 +61,43 @@ public class FeedbackService {
 
     public FeedbackReceipt submit(final long memberId, final SubmitFeedbackCommand command) {
         byte[] fingerprint = command.fingerprint();
-        var result = transactions.execute(tx -> start(memberId, command, fingerprint));
+        var result = transactions.execute(tx -> prepareSubmission(memberId, command, fingerprint));
         return switch (result) {
             case Received received -> received.receipt();
             case Upload upload -> uploadAndReceive(memberId, command, upload);
         };
     }
 
-    private Submission start(final long memberId, final SubmitFeedbackCommand command, final byte[] fingerprint) {
+    private Submission prepareSubmission(final long memberId, final SubmitFeedbackCommand command,
+                                         final byte[] fingerprint) {
         lockMember(memberId);
         LocalDateTime now = now();
-        var existing = feedbacks.findForUpdate(command.submissionId());
-        if (existing.isPresent()) {
-            var row = existing.get();
-            row.validateRetry(memberId, fingerprint, now);
-            if (row.receivedAt() != null) {
-                return new Received(new FeedbackReceipt(row.id(), row.receivedAt().toInstant(ZoneOffset.UTC), true));
-            }
+        var existingSubmission = feedbacks.findForUpdate(command.submissionId());
+        if (existingSubmission.isPresent()) {
+            return retry(existingSubmission.get(), memberId, fingerprint, now);
         }
 
-        long id = existing.map(FeedbackSubmission::id)
-                .orElseGet(() -> insert(memberId, command.submissionId(), fingerprint, now));
+        long feedbackId = insert(memberId, command.submissionId(), fingerprint, now);
         if (command.screenshots().isEmpty()) {
-            return new Received(receive(id, 0, command.feedback(), now));
+            return new Received(receive(feedbackId, 0, command.feedback(), now));
         }
-        int number = existing.map(FeedbackSubmission::uploadNo).orElse(0) + 1;
-        LocalDateTime until = now.plus(UPLOAD_TIMEOUT);
-        feedbacks.beginUpload(id, number, until, now);
-        return new Upload(id, number);
+        return beginUpload(feedbackId, 1, now);
+    }
+
+    private Submission retry(final FeedbackSubmission submission, final long memberId, final byte[] fingerprint,
+                             final LocalDateTime now) {
+        submission.validateRetry(memberId, fingerprint, now);
+        if (submission.receivedAt() != null) {
+            var receivedAt = submission.receivedAt().toInstant(ZoneOffset.UTC);
+            return new Received(new FeedbackReceipt(submission.id(), receivedAt, true));
+        }
+        // 첨부 없는 의견은 한 트랜잭션에서 접수되므로 미완료 상태로 남지 않는다.
+        return beginUpload(submission.id(), submission.uploadNo() + 1, now);
+    }
+
+    private Upload beginUpload(final long feedbackId, final int uploadNo, final LocalDateTime now) {
+        feedbacks.beginUpload(feedbackId, uploadNo, now.plus(UPLOAD_TIMEOUT), now);
+        return new Upload(feedbackId, uploadNo);
     }
 
     private FeedbackReceipt uploadAndReceive(final long memberId, final SubmitFeedbackCommand command,
@@ -97,8 +106,8 @@ public class FeedbackService {
             uploadFiles(command.screenshots(), upload);
             return transactions.execute(tx -> {
                 lockMember(memberId);
-                var receipt = receive(upload.id(), upload.number(), command.feedback(), now());
-                attachments.keep(upload.id(), upload.number());
+                var receipt = receive(upload.feedbackId(), upload.uploadNo(), command.feedback(), now());
+                attachments.keep(upload.feedbackId(), upload.uploadNo());
                 return receipt;
             });
         } catch (RuntimeException failure) {
@@ -109,7 +118,7 @@ public class FeedbackService {
 
     private void cancelUpload(final Upload upload, final RuntimeException failure) {
         try {
-            feedbacks.cancelUpload(upload.id(), upload.number(), now());
+            feedbacks.cancelUpload(upload.feedbackId(), upload.uploadNo(), now());
         } catch (DataAccessException cleanupFailure) {
             // 취소에 실패해도 파일 등록 시 설정한 삭제 일정은 남아 있다.
             failure.addSuppressed(cleanupFailure);
@@ -121,16 +130,12 @@ public class FeedbackService {
             throw new RateLimitExceededException(FEEDBACK_REQUEST_LIMIT_EXCEEDED, "이미지 처리 한도 초과", 5L);
         }
         try {
-            List<FeedbackImage> images = new ArrayList<>();
-            for (int index = 0; index < files.size(); index++) {
-                String key = storage.key(upload.id(), upload.number(), index + 1);
-                images.add(FeedbackImage.sanitize(files.get(index), index, key));
-            }
+            List<FeedbackImage> images = prepareImages(files, upload);
             for (int index = 0; index < images.size(); index++) {
                 var image = images.get(index);
                 var file = image.attachment();
                 // 업로드가 중단돼도 정리할 수 있도록 S3 저장 전에 삭제 일정을 기록한다.
-                if (!attachments.insert(upload.id(), upload.number(), index + 1, file, now())) {
+                if (!attachments.insert(upload.feedbackId(), upload.uploadNo(), index + 1, file, now())) {
                     throw uploadExpired();
                 }
                 storage.upload(file.key(), file.mediaType(), image.bytes());
@@ -138,6 +143,15 @@ public class FeedbackService {
         } finally {
             imageWorkers.release();
         }
+    }
+
+    private List<FeedbackImage> prepareImages(final List<byte[]> files, final Upload upload) {
+        List<FeedbackImage> images = new ArrayList<>();
+        for (int index = 0; index < files.size(); index++) {
+            String key = storage.key(upload.feedbackId(), upload.uploadNo(), index + 1);
+            images.add(FeedbackImage.sanitize(files.get(index), index, key));
+        }
+        return images;
     }
 
     private FeedbackReceipt receive(final long id, final int uploadNo, final Feedback feedback,
@@ -176,6 +190,6 @@ public class FeedbackService {
     private record Received(FeedbackReceipt receipt) implements Submission {
     }
 
-    private record Upload(long id, int number) implements Submission {
+    private record Upload(long feedbackId, int uploadNo) implements Submission {
     }
 }

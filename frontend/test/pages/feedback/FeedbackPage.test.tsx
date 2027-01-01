@@ -9,7 +9,9 @@ import { submitFeedback } from '@/features/feedback/api/submitFeedback';
 import { FeedbackSessionProvider } from '@/features/feedback/model/FeedbackSessionContext';
 import { PublicConfigProvider } from '@/shared/config/PublicConfigContext';
 
-vi.mock('@/features/auth/api/useCurrentMember', () => ({ useMember: () => ({ memberId: 17 }) }));
+const auth = vi.hoisted(() => ({ memberId: 17 }));
+vi.mock('@/features/auth/api/useCurrentMember', () => ({ useMember: () => auth }));
+vi.mock('@/features/auth/model/useAuthentication', () => ({ useAuthentication: () => ({ session: auth }) }));
 vi.mock('@/features/feedback/api/submitFeedback', () => ({ submitFeedback: vi.fn() }));
 
 const receipt = { feedbackId: 12, receivedAt: '2026-12-28T07:00:00Z' };
@@ -28,8 +30,22 @@ const pageInLayout = (layout = 'mobile') => (
 
 const openPage = () => render(pageInLayout());
 
+const delayReceipt = () => {
+  let finish: (result: typeof receipt) => void = () => {
+    throw new Error('접수 요청이 시작되지 않았습니다.');
+  };
+  vi.mocked(submitFeedback).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  return (result: typeof receipt) => finish(result);
+};
+
 describe('의견 보내기 화면', () => {
   beforeEach(() => {
+    auth.memberId = 17;
     vi.mocked(submitFeedback).mockReset();
   });
 
@@ -159,32 +175,55 @@ describe('의견 보내기 화면', () => {
   it('서버가 첨부를 거절하면 수정한 요청에 새 제출 ID를 사용한다', async () => {
     const user = userEvent.setup();
     openPage();
+    const kept = new File(['valid'], 'valid.png', { type: 'image/png' });
     const screenshot = new File(['invalid'], 'invalid.png', { type: 'image/png' });
     await user.click(screen.getByRole('radio', { name: '오류 신고' }));
     await user.type(screen.getByRole('textbox', { name: '내용' }), '첨부가 거절된 의견');
-    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [screenshot] } });
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [kept, screenshot] } });
     vi.mocked(submitFeedback)
       .mockRejectedValueOnce(
         new ApiError({
           kind: 'server',
           status: 400,
           code: 'FEEDBACK_INVALID_ATTACHMENT',
-          invalidFields: ['screenshots[0]'],
+          invalidFields: ['screenshots[1]'],
         }),
       )
       .mockResolvedValueOnce(receipt);
 
     await user.click(screen.getByRole('button', { name: '의견 보내기' }));
-    expect(await screen.findByText('첨부한 파일의 형식과 용량을 확인하거나 다른 파일을 선택해 주세요.')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '스크린샷 1 제거' }));
+    expect(await screen.findByText('스크린샷 2의 형식과 용량을 확인하거나 다른 파일을 선택해 주세요.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '스크린샷 2 제거' }));
     await user.click(screen.getByRole('button', { name: '의견 보내기' }));
 
     const first = vi.mocked(submitFeedback).mock.calls[0]?.[2];
     const second = vi.mocked(submitFeedback).mock.calls[1]?.[2];
-    expect(first?.screenshots).toEqual([screenshot]);
-    expect(second).toMatchObject({ content: '첨부가 거절된 의견', screenshots: [] });
+    expect(first?.screenshots).toEqual([kept, screenshot]);
+    expect(second).toMatchObject({ content: '첨부가 거절된 의견', screenshots: [kept] });
     expect(second?.submissionId).not.toBe(first?.submissionId);
     expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
+  });
+
+  it('회원 전환 시 진행 중인 요청을 취소하고 늦은 응답이 새 회원의 초안을 바꾸지 않는다', async () => {
+    const user = userEvent.setup();
+    const { rerender } = openPage();
+    const finish = delayReceipt();
+    await user.click(screen.getByRole('radio', { name: '기타' }));
+    await user.type(screen.getByRole('textbox', { name: '내용' }), '이전 회원의 내용');
+    const file = new File(['capture'], 'before.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [file] } });
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+    const request = vi.mocked(submitFeedback).mock.calls[0];
+
+    auth.memberId = 18;
+    rerender(pageInLayout());
+    expect(request?.[3].aborted).toBe(true);
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('');
+    expect(screen.queryByText('before.png')).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: '내용' }), '새 회원의 내용');
+    await act(async () => finish(receipt));
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('새 회원의 내용');
+    expect(screen.queryByText('의견을 받았어요')).not.toBeInTheDocument();
   });
 
   it('레이아웃이 교체되거나 제출 중에 폼이 다시 그려져도 같은 작성 세션을 유지한다', async () => {
@@ -200,15 +239,7 @@ describe('의견 보내기 화면', () => {
     expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('레이아웃 변경 중 유지할 의견');
     expect(screen.getByText('layout.png')).toBeVisible();
 
-    let finish: (result: typeof receipt) => void = () => {
-      throw new Error('접수 요청이 시작되지 않았습니다.');
-    };
-    vi.mocked(submitFeedback).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const finish = delayReceipt();
     await user.click(screen.getByRole('button', { name: '의견 보내기' }));
     const request = vi.mocked(submitFeedback).mock.calls[0];
     expect(request?.[2].screenshots).toEqual([screenshot]);

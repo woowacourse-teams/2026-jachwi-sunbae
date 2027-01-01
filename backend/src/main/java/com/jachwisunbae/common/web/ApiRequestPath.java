@@ -13,6 +13,10 @@ public final class ApiRequestPath {
         return UrlPathHelper.defaultInstance.getPathWithinApplication(request);
     }
 
+    public static boolean isFeedback(final HttpServletRequest request) {
+        return isWithin(request, "/api/feedbacks");
+    }
+
     public static boolean isWithin(HttpServletRequest request, String boundary) {
         String path = resolve(request);
         return path.equals(boundary) || path.startsWith(boundary + "/");

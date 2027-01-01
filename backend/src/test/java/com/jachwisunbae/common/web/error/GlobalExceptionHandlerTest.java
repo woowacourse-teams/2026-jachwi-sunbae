@@ -40,6 +40,7 @@ import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 class GlobalExceptionHandlerTest {
@@ -70,6 +71,19 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<ErrorResponse> response = handler.handleJachwiException(exception, new MockHttpServletRequest());
 
         assertThat(response.getStatusCode()).isEqualTo(status);
+    }
+
+    @Test
+    @DisplayName("업로드 크기 초과 시 의견은 첨부 입력 오류로 응답하고 매물 사진은 기존 413을 유지한다")
+    void distinguishesFeedbackAndPhotoSizeErrors() {
+        var exception = new MaxUploadSizeExceededException(1024);
+        var feedback = handler.handleRequestBodyError(exception, new MockHttpServletRequest("POST", "/api/feedbacks"));
+        var photo = handler.handleRequestBodyError(exception, new MockHttpServletRequest("POST", "/api/properties/1/photos"));
+
+        assertThat(feedback.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(feedback.getBody().code()).isEqualTo("FEEDBACK_INVALID_ATTACHMENT");
+        assertThat(photo.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(photo.getBody().code()).isEqualTo("PHOTO_FILE_TOO_LARGE");
     }
 
     @Test

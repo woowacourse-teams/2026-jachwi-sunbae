@@ -9,13 +9,12 @@ export type FeedbackType = (typeof feedbackTypes)[number]['value'];
 
 export type Screenshot = { key: number; file: File };
 
-export type FeedbackDraft = {
+export type FeedbackSubmission = {
+  submissionId: string;
   type: FeedbackType;
   content: string;
   screenshots: readonly File[];
 };
-
-export type FeedbackSubmission = FeedbackDraft & { submissionId: string };
 
 export const MAX_SCREENSHOTS = 3;
 export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
