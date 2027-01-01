@@ -37,7 +37,7 @@ import org.testcontainers.containers.MySQLContainer;
 class DatabaseBaselineIntegrationTest {
 
     private static final MySQLContainer<?> MYSQL = MySqlTestContainer.get();
-    private static final int LATEST_MIGRATION_VERSION = 23;
+    private static final int LATEST_MIGRATION_VERSION = 22;
 
     private DataSource dataSource;
     private JdbcTemplate jdbcTemplate;
@@ -72,7 +72,7 @@ class DatabaseBaselineIntegrationTest {
                         "V16__support_anonymous_member_merge.sql", "V17__distinguish_native_oauth_attempts.sql",
                         "V18__support_oauth_unlink.sql", "V19__add_property_photo_thumbnail.sql",
                         "V20__create_admin_dong_bookmarks.sql", "V21__fence_oauth_unlink_claims.sql",
-                        "V22__create_feedback_submissions.sql", "V23__simplify_feedback.sql");
+                        "V22__create_feedback.sql");
         assertAnonymousMemberSchema();
         assertEmptyWeatherTables();
         flyway.validate();
@@ -85,45 +85,20 @@ class DatabaseBaselineIntegrationTest {
     }
 
     @Test
-    @DisplayName("V22 의견과 접수된 첨부, 업로드 중이거나 삭제 대기 중인 파일을 두 테이블로 옮긴다")
-    void migratesFeedbackAndOutstandingFiles() {
-        Flyway.configure().dataSource(dataSource).target("22").load().migrate();
+    @DisplayName("V21에서 V22를 적용하면 기존 회원을 유지하고 의견과 첨부 테이블만 생성한다")
+    void createsFeedbackTablesFromV21() {
+        Flyway.configure().dataSource(dataSource).target("21").load().migrate();
         jdbcTemplate.update("INSERT INTO members (id, created_at, updated_at) VALUES (999, NOW(6), NOW(6))");
-        jdbcTemplate.update("""
-                INSERT INTO feedback_submissions (id, member_id, submission_id, request_fingerprint, last_attempt_no,
-                    state, category, content, review_state, received_at, expires_at, created_at, updated_at)
-                VALUES (1, 999, UUID(), RANDOM_BYTES(32), 2, 'RECEIVED', 'BUG', '기존 의견', 'IN_REVIEW',
-                        NOW(6), NOW(6) + INTERVAL 180 DAY, NOW(6), NOW(6)),
-                       (2, 999, UUID(), RANDOM_BYTES(32), 1, 'PENDING', NULL, NULL, NULL, NULL, NULL, NOW(6), NOW(6))
-                """);
-        jdbcTemplate.update("""
-                INSERT INTO feedback_upload_attempts
-                    (id, feedback_id, attempt_no, state, lease_until, cleanup_after, cleanup_failures)
-                VALUES (1, 1, 1, 'PURGE_PENDING', NULL, '2026-12-01 01:00:00', 2),
-                       (2, 1, 2, 'COMMITTED', NULL, NULL, 0),
-                       (3, 2, 1, 'WRITING', '2026-12-01 02:00:00', NULL, 0)
-                """);
-        jdbcTemplate.update("""
-                INSERT INTO feedback_attachments (attempt_id, position, media_type, byte_size, storage_key)
-                VALUES (1, 1, 'image/png', 50, 'old'), (2, 1, 'image/png', 60, 'kept'), (3, 1, 'image/png', 70, 'partial')
-                """);
 
-        flyway().migrate();
+        Flyway flyway = flyway();
+        assertThat(flyway.migrate().migrationsExecuted).isOne();
 
         assertThat(jdbcTemplate.queryForList("SHOW TABLES LIKE 'feedback%'", String.class))
                 .containsExactlyInAnyOrder("feedback", "feedback_attachment");
-        assertThat(jdbcTemplate.queryForObject("""
-                SELECT content FROM feedback WHERE id = 1 AND member_id = 999 AND status = 'IN_REVIEW'
-                    AND upload_no = 2 AND category = 'BUG' AND received_at IS NOT NULL
-                """, String.class)).isEqualTo("기존 의견");
-        assertThat(jdbcTemplate.queryForList("""
-                SELECT storage_key FROM feedback_attachment WHERE feedback_id = 1 AND cleanup_after IS NULL
-                """, String.class)).containsExactly("kept");
-        assertThat(jdbcTemplate.queryForList("""
-                SELECT storage_key FROM feedback_attachment
-                WHERE (feedback_id = 1 AND cleanup_after = '2026-12-01 01:00:00' AND cleanup_failures = 2)
-                   OR (feedback_id = 2 AND cleanup_after = '2026-12-01 02:10:00')
-                """, String.class)).containsExactlyInAnyOrder("old", "partial");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM members WHERE id = 999", Integer.class)).isOne();
+        flyway.validate();
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
     }
 
     @Test
@@ -134,7 +109,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(history()).containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1",
                 "5:SQL:1", "6:SQL:1", "7:SQL:1", "8:SQL:1", "9:SQL:1", "10:SQL:1", "11:SQL:1", "12:SQL:1", "13:SQL:1",
                 "14:SQL:1", "15:SQL:1", "16:SQL:1", "17:SQL:1", "18:SQL:1", "19:SQL:1", "20:SQL:1", "21:SQL:1",
-                "22:SQL:1", "23:SQL:1");
+                "22:SQL:1");
         assertThat(busStopCoordinateIndexColumns()).containsExactly("latitude", "longitude");
     }
 
@@ -175,7 +150,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(history()).containsExactly("1:BASELINE:1", "2:SQL:1", "3:SQL:1", "4:SQL:1",
                 "5:SQL:1", "6:SQL:1", "7:SQL:1", "8:SQL:1", "9:SQL:1", "10:SQL:1", "11:SQL:1", "12:SQL:1", "13:SQL:1",
                 "14:SQL:1", "15:SQL:1", "16:SQL:1", "17:SQL:1", "18:SQL:1", "19:SQL:1", "20:SQL:1", "21:SQL:1",
-                "22:SQL:1", "23:SQL:1");
+                "22:SQL:1");
         assertThat(busStopCoordinateIndexColumns()).containsExactly("latitude", "longitude");
     }
 
@@ -202,7 +177,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(history()).containsExactly("2:BASELINE:1", "3:SQL:1", "4:SQL:1", "5:SQL:1",
                 "6:SQL:1", "7:SQL:1", "8:SQL:1", "9:SQL:1", "10:SQL:1", "11:SQL:1", "12:SQL:1", "13:SQL:1",
                 "14:SQL:1", "15:SQL:1", "16:SQL:1", "17:SQL:1", "18:SQL:1", "19:SQL:1", "20:SQL:1", "21:SQL:1",
-                "22:SQL:1", "23:SQL:1");
+                "22:SQL:1");
         assertThat(busStopCoordinateIndexColumns()).containsExactly("latitude", "longitude");
         assertThat(jdbcTemplate.queryForList("SELECT * FROM bus_stops ORDER BY id")).isEqualTo(busStopsBefore);
         flyway().validate();
@@ -271,7 +246,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(history()).containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1",
                 "5:SQL:1", "6:SQL:1", "7:SQL:1", "8:SQL:1", "9:SQL:1", "10:SQL:1", "11:SQL:1", "12:SQL:1", "13:SQL:1",
                 "14:SQL:1", "15:SQL:1", "16:SQL:1", "17:SQL:1", "18:SQL:1", "19:SQL:1", "20:SQL:1", "21:SQL:1",
-                "22:SQL:1", "23:SQL:1");
+                "22:SQL:1");
         assertThat(jdbcTemplate.queryForList("SELECT id, created_at, updated_at FROM members ORDER BY id"))
                 .isEqualTo(membersBefore);
         assertThat(jdbcTemplate.queryForList("SELECT * FROM properties ORDER BY id")).isEqualTo(propertiesBefore);
@@ -307,7 +282,7 @@ class DatabaseBaselineIntegrationTest {
         assertThat(history()).containsExactly("1:SQL:1", "2:SQL:1", "3:SQL:1", "4:SQL:1",
                 "5:SQL:1", "6:SQL:1", "7:SQL:1", "8:SQL:1", "9:SQL:1", "10:SQL:1", "11:SQL:1", "12:SQL:1", "13:SQL:1",
                 "14:SQL:1", "15:SQL:1", "16:SQL:1", "17:SQL:1", "18:SQL:1", "19:SQL:1", "20:SQL:1", "21:SQL:1",
-                "22:SQL:1", "23:SQL:1");
+                "22:SQL:1");
         assertThat(jdbcTemplate.queryForList("SELECT id, created_at, updated_at, deleted_at FROM members ORDER BY id")).isEqualTo(membersBefore);
         assertThat(jdbcTemplate.queryForList("SELECT * FROM refresh_tokens ORDER BY id")).isEqualTo(tokensBefore);
         assertThat(jdbcTemplate.queryForList("SELECT * FROM properties ORDER BY id")).isEqualTo(propertiesBefore);
