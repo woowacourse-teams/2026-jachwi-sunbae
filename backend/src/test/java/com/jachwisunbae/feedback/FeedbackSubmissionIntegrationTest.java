@@ -134,11 +134,29 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("멀티파트가 아니거나 JSON 응답을 받을 수 없는 요청은 접수 전에 거절한다")
+    void rejectsUnsupportedMediaTypesBeforeReception() throws Exception {
+        var member = login();
+        mvc.perform(post(PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FEEDBACK_INVALID_INPUT"))
+                .andExpect(result -> assertThat(result.getHandler()).isNull());
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "의견")).accept(MediaType.TEXT_PLAIN))
+                .andExpect(status().isNotAcceptable());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_submissions", Integer.class)).isZero();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
     @DisplayName("Swagger에 요청과 첨부 형식, 접수 응답과 오류 계약을 제공한다")
     void documentsTheBoundRequestAndErrorResponse() throws Exception {
         var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
         var document = mapper.readTree(result.getResponse().getContentAsString());
         var endpoint = document.path("paths").path(PATH).path("post");
+        assertThat(endpoint.path("summary").asText()).isEqualTo("사용자 의견 접수");
+        assertThat(endpoint.path("security").get(0).has("bearerAuth")).isTrue();
         var multipart = endpoint.path("requestBody").path("content").path(MediaType.MULTIPART_FORM_DATA_VALUE);
         assertThat(multipart.path("schema").path("$ref").asText()).endsWith("/FeedbackSubmissionRequest");
         assertThat(multipart.path("encoding").path("feedback").path("contentType").asText())
@@ -157,8 +175,10 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                     .path("schema").path("$ref").asText()).endsWith("/ErrorResponse");
         }
         assertThat(responses.path("429").path("headers").has(HttpHeaders.RETRY_AFTER)).isTrue();
-        assertThat(responses.path("201").path("content").path(MediaType.APPLICATION_JSON_VALUE)
-                .path("schema").path("$ref").asText()).endsWith("/ApiResponseFeedbackReceiptResponse");
+        for (String code : List.of("200", "201")) {
+            assertThat(responses.path(code).path("content").path(MediaType.APPLICATION_JSON_VALUE)
+                    .path("schema").path("$ref").asText()).endsWith("/ApiResponseFeedbackReceiptResponse");
+        }
     }
 
     @Test

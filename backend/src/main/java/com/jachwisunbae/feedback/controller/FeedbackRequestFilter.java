@@ -45,7 +45,7 @@ class FeedbackRequestFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(final HttpServletRequest request) {
         return !"POST".equals(request.getMethod())
-                || !FeedbackController.PATH.equals(ApiRequestPath.resolve(request));
+                || !"/api/feedbacks".equals(ApiRequestPath.resolve(request));
     }
 
     @Override
