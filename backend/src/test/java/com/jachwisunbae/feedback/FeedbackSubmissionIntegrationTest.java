@@ -81,10 +81,8 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void clearFeedback() {
-        jdbc.update("DELETE FROM feedback_attachments");
-        jdbc.update("DELETE FROM feedback_upload_attempts");
-        jdbc.update("DELETE FROM feedback_submissions");
-        jdbc.update("DELETE FROM feedback_daily_quotas");
+        jdbc.update("DELETE FROM feedback_attachment");
+        jdbc.update("DELETE FROM feedback");
     }
 
     @Test
@@ -107,7 +105,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(authenticated(other, request(id, "오류\n내용")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_NOT_AVAILABLE"));
-        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isEqualTo(1);
+        assertThat(receivedCount()).isOne();
     }
 
     @Test
@@ -131,9 +129,10 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
             assertThat(firstResponse.getContentAsString()).isEqualTo(secondResponse.getContentAsString());
         }
 
-        assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("RECEIVED");
-        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_upload_attempts", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM feedback", String.class)).isEqualTo("NEW");
+        assertThat(receivedCount()).isOne();
+        assertThat(jdbc.queryForObject("SELECT upload_no FROM feedback", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachment", Integer.class)).isZero();
         verifyNoInteractions(storage);
     }
 
@@ -149,7 +148,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "의견")).accept(MediaType.TEXT_PLAIN))
                 .andExpect(status().isNotAcceptable());
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_submissions", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback", Integer.class)).isZero();
         verifyNoInteractions(storage);
     }
 
@@ -218,18 +217,16 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second)))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_SUBMISSION_FAILED"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_submissions WHERE state='RECEIVED'", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE status='NEW'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("""
-                SELECT attempt.state FROM feedback_upload_attempts attempt
-                JOIN feedback_submissions submission ON submission.id = attempt.feedback_id
-                WHERE submission.submission_id = ?
-                """, String.class, id)).isEqualTo("PURGE_PENDING");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachments", Integer.class)).isEqualTo(2);
+                SELECT COUNT(*) FROM feedback_attachment a JOIN feedback f ON f.id = a.feedback_id
+                WHERE f.submission_id = ? AND f.status = 'PENDING' AND a.cleanup_after IS NOT NULL
+                """, Integer.class, id)).isEqualTo(2);
 
         mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second))).andExpect(status().isCreated());
         mvc.perform(authenticated(member, request(id, "두 장 첨부", first, second))).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isOne();
+        assertThat(receivedCount()).isOne();
         verify(storage, times(4)).upload(anyString(), eq("image/png"), any());
         var uploaded = ArgumentCaptor.forClass(byte[].class);
         verify(storage).upload(endsWith("/2/1"), eq("image/png"), uploaded.capture());
@@ -238,9 +235,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .extracting(bytes -> ImageIO.read(new ByteArrayInputStream(bytes)).getWidth())
                 .containsExactly(2, 3);
         assertThat(jdbc.queryForList("""
-                SELECT storage_key FROM feedback_attachments a
-                JOIN feedback_upload_attempts t ON a.attempt_id=t.id WHERE t.state='COMMITTED'
-                ORDER BY position
+                SELECT storage_key FROM feedback_attachment WHERE cleanup_after IS NULL ORDER BY position
                 """, String.class)).hasSize(2).allMatch(key -> key.contains("/2/"));
 
         clock.advance(Duration.ofMinutes(10));
@@ -249,9 +244,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         verify(storage).delete(endsWith("/1/1"));
         verify(storage).delete(endsWith("/1/2"));
         verify(storage, times(2)).delete(anyString());
-        assertThat(jdbc.queryForList("SELECT state FROM feedback_upload_attempts", String.class))
-                .containsExactly("COMMITTED");
-        assertThat(jdbc.queryForList("SELECT storage_key FROM feedback_attachments", String.class))
+        assertThat(jdbc.queryForList("SELECT storage_key FROM feedback_attachment", String.class))
                 .hasSize(2).allMatch(key -> key.contains("/2/"));
     }
 
@@ -289,15 +282,78 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
             mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "한도 시험")))
                     .andExpect(status().isCreated());
         }
-        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "초과")))
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "초과"))
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_DAILY_LIMIT_EXCEEDED"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Request-Id, Retry-After"))
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
         mvc.perform(authenticated(member, request(id, "동시 접수", file))).andExpect(status().isOk());
         clock.advance(Duration.ofSeconds(2));
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "새 날짜")))
                 .andExpect(status().isCreated());
         verify(storage).upload(anyString(), eq("image/png"), any());
+    }
+
+    @Test
+    @DisplayName("만료된 업로드가 늦게 끝나도 새로 접수한 파일을 덮어쓰거나 삭제하지 않는다")
+    void keepsTheNewFilesWhenAnExpiredUploadFinishesLate() throws Exception {
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        byte[] file = png();
+        stubStorageKeys();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        doAnswer(call -> {
+            started.countDown();
+            assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(storage).upload(endsWith("/1/1"), anyString(), any());
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var stalled = executor.submit(() -> mvc.perform(authenticated(member, request(id, "지연된 요청", file)))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("FEEDBACK_SUBMISSION_FAILED")).andReturn());
+            try {
+                assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                clock.advance(Duration.ofMinutes(4));
+                mvc.perform(authenticated(member, request(id, "지연된 요청", file))).andExpect(status().isCreated());
+            } finally {
+                resume.countDown();
+            }
+            stalled.get(10, TimeUnit.SECONDS);
+        }
+
+        clock.advance(Duration.ofMinutes(10));
+        cleanup.processDue();
+        verify(storage).delete(endsWith("/1/1"));
+        verify(storage, never()).delete(endsWith("/2/1"));
+        assertThat(jdbc.queryForObject("SELECT storage_key FROM feedback_attachment", String.class)).endsWith("/2/1");
+        mvc.perform(authenticated(member, request(id, "지연된 요청", file))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("마지막 한 건을 동시에 접수해도 한국 시간 기준 하루 다섯 건까지만 저장한다")
+    void countsOnlyFiveReceiptsForConcurrentRequests() throws Exception {
+        var member = login();
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "기존 의견")))
+                    .andExpect(status().isCreated());
+        }
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<Integer> submit = () -> {
+            assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+            return mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "마지막 의견")))
+                    .andReturn().getResponse().getStatus();
+        };
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(submit);
+            var second = executor.submit(submit);
+            start.countDown();
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 429);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback", Integer.class)).isEqualTo(5);
     }
 
     @Test
@@ -315,16 +371,23 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
             members.findByIdForUpdate(target.id()).orElseThrow();
             members.mergeOwnedData(source.id(), target.id(), LocalDateTime.now(clock));
         });
-        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE member_id = ?", Integer.class, target.id()))
+                .isEqualTo(2);
+        for (int i = 0; i < 3; i++) {
+            mvc.perform(authenticated(target, request(UUID.randomUUID().toString(), "통합 후 접수")))
+                    .andExpect(status().isCreated());
+        }
+        mvc.perform(authenticated(target, request(UUID.randomUUID().toString(), "통합한 회원의 한도")))
+                .andExpect(status().isTooManyRequests());
         mvc.perform(authenticated(target, request(id, "병합 전에 접수한 의견", file))).andExpect(status().isOk());
         mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + target.token()))
                 .andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM feedback_submissions
-                WHERE state='HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
-                """, Integer.class)).isEqualTo(2);
+                SELECT COUNT(*) FROM feedback
+                WHERE status='HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
+                """, Integer.class)).isEqualTo(5);
         assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM feedback_upload_attempts WHERE state='PURGE_PENDING'
+                SELECT COUNT(*) FROM feedback_attachment WHERE cleanup_after IS NOT NULL
                 """, Integer.class)).isOne();
     }
 
@@ -350,19 +413,19 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                     .andExpect(status().isUnauthorized()).andReturn());
             try {
                 assertThat(putStarted.await(10, TimeUnit.SECONDS)).isTrue();
-                var lease = jdbc.queryForObject("SELECT lease_until FROM feedback_upload_attempts", LocalDateTime.class);
+                var lease = jdbc.queryForObject("SELECT upload_until FROM feedback", LocalDateTime.class);
                 mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + member.token()))
                         .andExpect(status().isNoContent());
                 assertThat(jdbc.queryForObject("""
-                        SELECT cleanup_after FROM feedback_upload_attempts WHERE state='PURGE_PENDING'
+                        SELECT cleanup_after FROM feedback_attachment WHERE cleanup_after IS NOT NULL
                         """, LocalDateTime.class)).isEqualTo(lease.plusMinutes(10));
             } finally {
                 finishPut.countDown();
             }
             submission.get(10, TimeUnit.SECONDS);
         }
-        assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("HIDDEN");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_daily_quotas", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM feedback", String.class)).isEqualTo("HIDDEN");
+        assertThat(receivedCount()).isZero();
     }
 
     @Test
@@ -372,7 +435,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         stubStorageKeys();
         mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "만료될 의견", png())))
                 .andExpect(status().isCreated());
-        String key = jdbc.queryForObject("SELECT storage_key FROM feedback_attachments", String.class);
+        String key = jdbc.queryForObject("SELECT storage_key FROM feedback_attachment", String.class);
         doAnswer(call -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             throw new IllegalStateException("일시적인 삭제 실패");
@@ -381,18 +444,17 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         clock.advance(Duration.ofDays(180));
         cleanup.processDue();
         assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM feedback_submissions
-                WHERE state = 'HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
+                SELECT COUNT(*) FROM feedback
+                WHERE status = 'HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
                 """, Integer.class)).isOne();
         verify(storage, never()).delete(anyString());
 
         clock.advance(Duration.ofMinutes(10));
         cleanup.processDue();
         assertThat(jdbc.queryForObject("""
-                SELECT cleanup_after FROM feedback_upload_attempts
-                WHERE state = 'PURGE_PENDING' AND cleanup_failures = 1
+                SELECT cleanup_after FROM feedback_attachment WHERE cleanup_failures = 1
                 """, LocalDateTime.class)).isEqualTo(LocalDateTime.now(clock).plusMinutes(5));
-        assertThat(jdbc.queryForObject("SELECT storage_key FROM feedback_attachments", String.class)).isEqualTo(key);
+        assertThat(jdbc.queryForObject("SELECT storage_key FROM feedback_attachment", String.class)).isEqualTo(key);
         clock.advance(Duration.ofMinutes(4));
         cleanup.processDue();
         verify(storage).delete(key);
@@ -400,8 +462,11 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         clock.advance(Duration.ofMinutes(1));
         cleanup.processDue();
         verify(storage, times(2)).delete(key);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachments", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_upload_attempts", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachment", Integer.class)).isZero();
+    }
+
+    private int receivedCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE received_at IS NOT NULL", Integer.class);
     }
 
     private void stubStorageKeys() {
