@@ -8,7 +8,6 @@ import {
   type FeedbackDraft,
   type FeedbackSubmission,
   type FeedbackType,
-  isSameFeedback,
   MAX_CONTENT_LENGTH,
   normalizeFeedbackContent,
   type Screenshot,
@@ -19,7 +18,7 @@ type DraftValidation = { field: 'type' | 'content' } | { payload: FeedbackSubmis
 type Failure = ReturnType<typeof getFeedbackFailure>;
 type SubmissionState =
   | { status: 'idle' }
-  | { status: 'sending'; retry: FeedbackSubmission | null }
+  | { status: 'sending' }
   | { status: 'failed'; failure: Failure; retry: FeedbackSubmission | null }
   | { status: 'received' };
 
@@ -56,18 +55,22 @@ export const useFeedbackSubmission = (key: string | null) => {
   const isSending = useCallback(() => activeRequest.current !== null, [activeRequest]);
   useAbortOnUnmount(activeRequest);
 
+  const failure = submission.status === 'failed' ? submission.failure : null;
+  const retry = submission.status === 'failed' ? submission.retry : null;
+  const fields = failure?.kind === 'edit' ? failure.fields : [];
+  const received = submission.status === 'received';
+  const authenticationEnded = failure?.kind === 'authentication-ended';
+  const canEdit = submission.status !== 'sending' && retry === null && !authenticationEnded;
+
   const update = (change: (previous: Session) => Session) =>
     setSession((previous) => (previous.activeRequest === activeRequest ? change(previous) : previous));
 
   const edit = (apply: (previous: Session) => Partial<Pick<Session, 'draft' | 'nextScreenshotKey'>>) => {
-    if (isSending()) return;
+    if (isSending() || !canEdit) return;
     update((previous) => ({
       ...previous,
       ...apply(previous),
-      submission:
-        previous.submission.status === 'failed' && previous.submission.failure.fields !== undefined
-          ? { status: 'idle' }
-          : previous.submission,
+      submission: { status: 'idle' },
     }));
   };
 
@@ -95,19 +98,23 @@ export const useFeedbackSubmission = (key: string | null) => {
     draft.type === null
       ? null
       : { type: draft.type, content: normalized, screenshots: draft.screenshots.map(({ file }) => file) };
-  const failure = submission.status === 'failed' ? submission.failure : null;
-  const retry = submission.status === 'failed' || submission.status === 'sending' ? submission.retry : null;
-  const received = submission.status === 'received';
-  const editedAfterFailure = retry !== null && (candidate === null || !isSameFeedback(candidate, retry));
-  const requiresNewConfirmation = failure?.needsNewId === true && failure.fields === undefined;
-  const hasDraft =
-    !received && (draft.type !== null || draft.content !== '' || draft.screenshots.length > 0 || retry !== null);
+  const hasDraft = !received && (draft.type !== null || draft.content !== '' || draft.screenshots.length > 0);
 
-  const send = async (memberId: number, payload: FeedbackSubmission): Promise<Failure | undefined> => {
-    if (isSending() || received || failure?.authenticationEnded) return;
+  const validateDraft = (): DraftValidation => {
+    update((previous) => ({ ...previous, validate: true }));
+    if (candidate === null) return { field: 'type' };
+    if (count === 0 || count > MAX_CONTENT_LENGTH) return { field: 'content' };
+    return { payload: { ...candidate, submissionId: crypto.randomUUID() } };
+  };
+
+  const submit = async (memberId: number): Promise<string | undefined> => {
+    if (isSending() || received || authenticationEnded) return;
+    const request = retry === null ? validateDraft() : { payload: retry };
+    if ('field' in request) return request.field;
+    const { payload } = request;
     const controller = new AbortController();
     activeRequest.current = controller;
-    update((previous) => ({ ...previous, submission: { status: 'sending', retry } }));
+    update((previous) => ({ ...previous, submission: { status: 'sending' } }));
     try {
       await submitFeedback(config, memberId, payload, controller.signal);
       if (controller.signal.aborted) return;
@@ -117,58 +124,41 @@ export const useFeedbackSubmission = (key: string | null) => {
       const result = getFeedbackFailure(error);
       update((previous) => ({
         ...previous,
-        draft: result.authenticationEnded ? emptyDraft() : previous.draft,
-        submission: { status: 'failed', failure: result, retry: result.canRetry ? payload : null },
+        draft: result.kind === 'authentication-ended' ? emptyDraft() : previous.draft,
+        submission: { status: 'failed', failure: result, retry: result.kind === 'retry' ? payload : null },
       }));
-      return result;
+      return result.kind === 'edit' ? result.fields[0] : undefined;
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  };
-
-  const validateDraft = (): DraftValidation => {
-    update((previous) => ({ ...previous, validate: true }));
-    if (candidate === null) return { field: 'type' };
-    if (count === 0 || count > MAX_CONTENT_LENGTH) return { field: 'content' };
-    return { payload: { ...candidate, submissionId: crypto.randomUUID() } };
-  };
-
-  const buttonLabel = () => {
-    if (editedAfterFailure) return '원래 의견 다시 보내기';
-    if (retry !== null) return '다시 보내기';
-    return requiresNewConfirmation ? '새 의견 보내기' : '의견 보내기';
   };
 
   return {
     draft,
     count,
     failure,
-    retry,
     received,
     hasDraft,
+    canEdit,
+    authenticationEnded,
     isSending,
     sending: submission.status === 'sending',
-    editedAfterFailure,
-    requiresNewConfirmation,
-    submitLabel: buttonLabel(),
+    submitLabel: retry === null ? '의견 보내기' : '다시 보내기',
     typeError:
-      (session.validate && draft.type === null) || failure?.fields?.includes('type')
-        ? '의견 유형을 선택해 주세요.'
-        : undefined,
+      (session.validate && draft.type === null) || fields.includes('type') ? '의견 유형을 선택해 주세요.' : undefined,
     contentError:
       count > MAX_CONTENT_LENGTH
         ? '내용을 1,000자 이하로 줄여 주세요.'
-        : (session.validate && count === 0) || failure?.fields?.includes('content')
+        : (session.validate && count === 0) || fields.includes('content')
           ? '의견 내용을 확인해 주세요.'
           : undefined,
-    fileError: failure?.fields?.some((field) => field.startsWith('screenshots'))
+    fileError: fields.some((field) => field.startsWith('screenshots'))
       ? '첨부한 파일의 형식과 용량을 확인하거나 다른 파일을 선택해 주세요.'
       : undefined,
     changeType,
     changeContent,
     addScreenshots,
     removeScreenshot,
-    validateDraft,
-    send,
+    submit,
   };
 };

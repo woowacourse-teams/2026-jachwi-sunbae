@@ -2,12 +2,15 @@ package com.jachwisunbae.feedback;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -30,6 +33,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +47,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -91,6 +96,32 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_NOT_AVAILABLE"));
         assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentTextOnlyRequestsReceiveOnceWithoutCreatingAnUploadAttempt() throws Exception {
+        var member = login();
+        String id = UUID.randomUUID().toString();
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<MvcResult> submit = () -> {
+            assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+            return mvc.perform(authenticated(member, request(id, "첨부 없는 동시 제출"))).andReturn();
+        };
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(submit);
+            var second = executor.submit(submit);
+            start.countDown();
+            var firstResponse = first.get(10, TimeUnit.SECONDS).getResponse();
+            var secondResponse = second.get(10, TimeUnit.SECONDS).getResponse();
+            assertThat(List.of(firstResponse.getStatus(), secondResponse.getStatus())).containsExactlyInAnyOrder(201, 200);
+            assertThat(firstResponse.getContentAsString()).isEqualTo(secondResponse.getContentAsString());
+        }
+
+        assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("RECEIVED");
+        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_upload_attempts", Integer.class)).isZero();
+        verifyNoInteractions(storage);
     }
 
     @Test
@@ -144,9 +175,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.errors[0].field").value("screenshots[0]"));
 
         String id = UUID.randomUUID().toString();
-        doAnswer(call -> "feedback/" + call.getArgument(0) + "/" + call.getArgument(1) + "/" + call.getArgument(2))
-                .when(storage).key(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
-                        org.mockito.ArgumentMatchers.anyInt());
+        stubStorageKeys();
         doThrow(new IllegalStateException("민감 파일명"))
                 .when(storage).upload(org.mockito.ArgumentMatchers.endsWith("/1/2"), eq("image/png"), any());
         mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes)))
@@ -154,10 +183,16 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("FEEDBACK_SUBMISSION_FAILED"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_submissions WHERE state='RECEIVED'", Integer.class))
                 .isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT attempt.state FROM feedback_upload_attempts attempt
+                JOIN feedback_submissions submission ON submission.id = attempt.feedback_id
+                WHERE submission.submission_id = ?
+                """, String.class, id)).isEqualTo("PURGE_PENDING");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachments", Integer.class)).isEqualTo(2);
 
         mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes))).andExpect(status().isCreated());
         mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isOne();
         verify(storage, times(4)).upload(anyString(), eq("image/png"), any());
         assertThat(jdbc.queryForList("""
                 SELECT storage_key FROM feedback_attachments a
@@ -172,9 +207,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         var member = login();
         String id = UUID.randomUUID().toString();
         byte[] file = png();
-        doAnswer(call -> "feedback/" + call.getArgument(0) + "/" + call.getArgument(1) + "/" + call.getArgument(2))
-                .when(storage).key(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
-                        org.mockito.ArgumentMatchers.anyInt());
+        stubStorageKeys();
         CountDownLatch putStarted = new CountDownLatch(1);
         CountDownLatch finishPut = new CountDownLatch(1);
         doAnswer(call -> {
@@ -214,7 +247,9 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         var source = login();
         var target = login();
         String id = UUID.randomUUID().toString();
-        mvc.perform(authenticated(source, request(id, "병합 전에 접수한 의견"))).andExpect(status().isCreated());
+        byte[] file = png();
+        stubStorageKeys();
+        mvc.perform(authenticated(source, request(id, "병합 전에 접수한 의견", file))).andExpect(status().isCreated());
         mvc.perform(authenticated(target, request(UUID.randomUUID().toString(), "기존 접수"))).andExpect(status().isCreated());
         transactions.executeWithoutResult(status -> {
             members.findByIdForUpdate(source.id()).orElseThrow();
@@ -222,7 +257,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
             members.mergeOwnedData(source.id(), target.id(), LocalDateTime.now(clock));
         });
         assertThat(jdbc.queryForObject("SELECT received_count FROM feedback_daily_quotas", Integer.class)).isEqualTo(2);
-        mvc.perform(authenticated(target, request(id, "병합 전에 접수한 의견"))).andExpect(status().isOk());
+        mvc.perform(authenticated(target, request(id, "병합 전에 접수한 의견", file))).andExpect(status().isOk());
         mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + target.token()))
                 .andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("""
@@ -231,7 +266,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 """, Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM feedback_upload_attempts WHERE state='PURGE_PENDING'
-                """, Integer.class)).isEqualTo(2);
+                """, Integer.class)).isOne();
     }
 
     @Test
@@ -240,9 +275,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         var member = login();
         String id = UUID.randomUUID().toString();
         byte[] file = png();
-        doAnswer(call -> "feedback/" + call.getArgument(0) + "/" + call.getArgument(1) + "/" + call.getArgument(2))
-                .when(storage).key(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt(),
-                        org.mockito.ArgumentMatchers.anyInt());
+        stubStorageKeys();
         CountDownLatch putStarted = new CountDownLatch(1);
         CountDownLatch finishPut = new CountDownLatch(1);
         doAnswer(call -> {
@@ -269,6 +302,11 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("HIDDEN");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_daily_quotas", Integer.class)).isZero();
+    }
+
+    private void stubStorageKeys() {
+        doAnswer(call -> "feedback/" + call.getArgument(0) + "/" + call.getArgument(1) + "/" + call.getArgument(2))
+                .when(storage).key(anyLong(), anyInt(), anyInt());
     }
 
     private Login login() throws Exception {

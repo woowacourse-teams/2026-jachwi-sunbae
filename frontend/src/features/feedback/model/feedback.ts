@@ -25,12 +25,6 @@ export const screenshotTypes = ['image/jpeg', 'image/png', 'image/webp'] as cons
 export const normalizeFeedbackContent = (value: string) =>
   value.replace(/\r\n?/g, '\n').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
-export const isSameFeedback = (left: FeedbackDraft, right: FeedbackDraft) =>
-  left.type === right.type &&
-  left.content === right.content &&
-  left.screenshots.length === right.screenshots.length &&
-  left.screenshots.every((file, index) => file === right.screenshots[index]);
-
 export const getScreenshotSelectionError = (existing: number, selected: readonly File[]) => {
   if (existing + selected.length > MAX_SCREENSHOTS) return '스크린샷은 최대 3장까지 첨부할 수 있어요.';
   if (selected.some((file) => file.size === 0 || file.size > MAX_SCREENSHOT_BYTES))

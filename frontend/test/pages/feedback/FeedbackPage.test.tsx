@@ -33,7 +33,7 @@ describe('의견 보내기 화면', () => {
     vi.mocked(submitFeedback).mockReset();
   });
 
-  it('제출 중 연속 요청을 막고 실패 후 변경했어도 기존 제출 ID와 첨부로 재시도한다', async () => {
+  it('연속 제출을 막고 접수 결과를 모르면 같은 내용과 첨부를 버튼 하나로 재시도한다', async () => {
     const user = userEvent.setup();
     openPage();
     const screenshot = new File(['screenshot'], 'sample.png', { type: 'image/png' });
@@ -66,13 +66,46 @@ describe('의견 보내기 화면', () => {
     expect(await screen.findByText('의견 접수를 확인하지 못했어요')).toBeVisible();
     expect(screen.getByText('sample.png')).toBeVisible();
 
-    await user.clear(screen.getByRole('textbox', { name: '내용' }));
-    await user.type(screen.getByRole('textbox', { name: '내용' }), '수정된 의견');
-    await user.click(screen.getByRole('button', { name: '원래 의견 다시 보내기' }));
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('radio', { name: '불편 사항' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '스크린샷 1 제거' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /보내기/ })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '다시 보내기' }));
     const first = vi.mocked(submitFeedback).mock.calls[0]?.[2];
     const second = vi.mocked(submitFeedback).mock.calls[1]?.[2];
     expect(first).toMatchObject({ type: 'BUG', content: '원래 의견', screenshots: [screenshot] });
     expect(second).toEqual(first);
+    expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
+  });
+
+  it('서버가 첨부를 거절하면 수정한 요청에 새 제출 ID를 사용한다', async () => {
+    const user = userEvent.setup();
+    openPage();
+    const screenshot = new File(['invalid'], 'invalid.png', { type: 'image/png' });
+    await user.click(screen.getByRole('radio', { name: '오류 신고' }));
+    await user.type(screen.getByRole('textbox', { name: '내용' }), '첨부가 거절된 의견');
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [screenshot] } });
+    vi.mocked(submitFeedback)
+      .mockRejectedValueOnce(
+        new ApiError({
+          kind: 'server',
+          status: 400,
+          code: 'FEEDBACK_INVALID_ATTACHMENT',
+          invalidFields: ['screenshots[0]'],
+        }),
+      )
+      .mockResolvedValueOnce(receipt);
+
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+    expect(await screen.findByText('첨부한 파일의 형식과 용량을 확인하거나 다른 파일을 선택해 주세요.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '스크린샷 1 제거' }));
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+
+    const first = vi.mocked(submitFeedback).mock.calls[0]?.[2];
+    const second = vi.mocked(submitFeedback).mock.calls[1]?.[2];
+    expect(first?.screenshots).toEqual([screenshot]);
+    expect(second).toMatchObject({ content: '첨부가 거절된 의견', screenshots: [] });
+    expect(second?.submissionId).not.toBe(first?.submissionId);
     expect(await screen.findByRole('heading', { name: '의견을 받았어요' })).toBeVisible();
   });
 

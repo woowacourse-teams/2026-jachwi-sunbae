@@ -13,7 +13,6 @@ import com.jachwisunbae.feedback.repository.FeedbackRepository;
 import com.jachwisunbae.feedback.service.dto.command.SubmitFeedbackCommand;
 import com.jachwisunbae.feedback.service.dto.result.FeedbackReceipt;
 import com.jachwisunbae.member.repository.MemberRepository;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -21,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -56,35 +56,41 @@ class FeedbackReception {
     record Replayed(FeedbackReceipt receipt) implements Reservation {
     }
 
-    Reservation reserve(final long memberId, final String submissionId, final byte[] fingerprint) {
-        try {
-            return transactions.execute(status -> reserveInTransaction(memberId, submissionId, fingerprint));
-        } catch (DuplicateKeyException exception) {
-            // 다른 회원의 동시 요청이 전역 고유 ID를 먼저 선점했다.
-            throw new FeedbackException(FEEDBACK_NOT_AVAILABLE);
-        }
+    FeedbackReceipt receiveWithoutAttachments(final long memberId, final SubmitFeedbackCommand command,
+                                              final byte[] fingerprint) {
+        return transactions.execute(status -> {
+            lockMember(memberId);
+            LocalDateTime now = now();
+            var existing = findMatchingSubmission(memberId, command.submissionId(), fingerprint, now);
+            var received = existing.filter(FeedbackSubmission::isReceived);
+            if (received.isPresent()) {
+                return replay(received.get());
+            }
+
+            LocalDate quotaDate = checkQuota(memberId, now);
+            long feedbackId = existing.map(FeedbackSubmission::id)
+                    .orElseGet(() -> insertPendingSubmission(memberId, command.submissionId(), fingerprint, now));
+            return recordReceipt(memberId, command, feedbackId, quotaDate, now);
+        });
+    }
+
+    Reservation reserveWithAttachments(final long memberId, final String submissionId, final byte[] fingerprint) {
+        return transactions.execute(status -> reserveInTransaction(memberId, submissionId, fingerprint));
     }
 
     private Reservation reserveInTransaction(final long memberId, final String submissionId, final byte[] fingerprint) {
         lockMember(memberId);
         LocalDateTime now = now();
-        var existing = repository.lockSubmission(submissionId);
+        var existing = findMatchingSubmission(memberId, submissionId, fingerprint, now);
         if (existing.isEmpty()) {
             checkQuota(memberId, now);
-            long id = repository.insertSubmission(memberId, submissionId, fingerprint, now);
+            long id = insertPendingSubmission(memberId, submissionId, fingerprint, now);
             return reserveAttempt(id, 1, now);
         }
 
         FeedbackSubmission submission = existing.get();
-        if (!submission.accessibleTo(memberId, now)) {
-            throw new FeedbackException(FEEDBACK_NOT_AVAILABLE);
-        }
-        if (!MessageDigest.isEqual(submission.fingerprint(), fingerprint)) {
-            throw new FeedbackException(FEEDBACK_SUBMISSION_MISMATCH);
-        }
-        if (submission.state() == FeedbackSubmission.State.RECEIVED) {
-            return new Replayed(new FeedbackReceipt(submission.id(),
-                    submission.receivedAt().toInstant(ZoneOffset.UTC), true));
+        if (submission.isReceived()) {
+            return new Replayed(replay(submission));
         }
 
         checkQuota(memberId, now);
@@ -97,8 +103,35 @@ class FeedbackReception {
         return reserveAttempt(submission.id(), submission.lastAttempt() + 1, now);
     }
 
+    private Optional<FeedbackSubmission> findMatchingSubmission(final long memberId, final String submissionId,
+                                                               final byte[] fingerprint, final LocalDateTime now) {
+        return repository.lockSubmission(submissionId).map(submission -> {
+            if (!submission.accessibleTo(memberId, now)) {
+                throw new FeedbackException(FEEDBACK_NOT_AVAILABLE);
+            }
+            if (!submission.matchesFingerprint(fingerprint)) {
+                throw new FeedbackException(FEEDBACK_SUBMISSION_MISMATCH);
+            }
+            return submission;
+        });
+    }
+
+    private long insertPendingSubmission(final long memberId, final String submissionId, final byte[] fingerprint,
+                                         final LocalDateTime now) {
+        try {
+            return repository.insertPendingSubmission(memberId, submissionId, fingerprint, now);
+        } catch (DuplicateKeyException exception) {
+            // 다른 회원의 동시 요청이 전역 고유 ID를 먼저 선점했다.
+            throw new FeedbackException(FEEDBACK_NOT_AVAILABLE);
+        }
+    }
+
+    private FeedbackReceipt replay(final FeedbackSubmission submission) {
+        return new FeedbackReceipt(submission.id(), submission.receivedAt().toInstant(ZoneOffset.UTC), true);
+    }
+
     private Reserved reserveAttempt(final long feedbackId, final int number, final LocalDateTime now) {
-        var attempt = repository.reserve(feedbackId, number, now, now.plus(LEASE));
+        var attempt = repository.reserveUpload(feedbackId, number, now, now.plus(LEASE));
         return new Reserved(feedbackId, attempt.id(), attempt.number());
     }
 
@@ -110,15 +143,22 @@ class FeedbackReception {
         });
     }
 
-    FeedbackReceipt complete(final long memberId, final SubmitFeedbackCommand command, final Reserved reservation) {
+    FeedbackReceipt completeWithAttachments(final long memberId, final SubmitFeedbackCommand command,
+                                            final Reserved reservation) {
         return transactions.execute(status -> {
             verifyReservation(memberId, command.submissionId(), reservation);
             LocalDateTime now = now();
-            LocalDate date = checkQuota(memberId, now);
-            repository.addReceipt(memberId, date);
-            repository.commit(reservation.feedbackId(), reservation.attemptId(), command.type(), command.content(), now);
-            return new FeedbackReceipt(reservation.feedbackId(), now.toInstant(ZoneOffset.UTC), false);
+            LocalDate quotaDate = checkQuota(memberId, now);
+            repository.markAttemptCommitted(reservation.attemptId());
+            return recordReceipt(memberId, command, reservation.feedbackId(), quotaDate, now);
         });
+    }
+
+    private FeedbackReceipt recordReceipt(final long memberId, final SubmitFeedbackCommand command,
+                                          final long feedbackId, final LocalDate quotaDate, final LocalDateTime now) {
+        repository.addReceipt(memberId, quotaDate);
+        repository.markReceived(feedbackId, command.type(), command.content(), now, FeedbackSubmission.expirationFrom(now));
+        return new FeedbackReceipt(feedbackId, now.toInstant(ZoneOffset.UTC), false);
     }
 
     void abandon(final Reserved reservation) {
@@ -128,7 +168,7 @@ class FeedbackReception {
     private void verifyReservation(final long memberId, final String submissionId, final Reserved reservation) {
         lockMember(memberId);
         repository.lockSubmission(submissionId)
-                .filter(submission -> submission.memberId() == memberId && submission.state() == FeedbackSubmission.State.PENDING)
+                .filter(submission -> submission.isPendingFor(memberId))
                 .orElseThrow(() -> new FeedbackException(FEEDBACK_NOT_AVAILABLE));
         repository.lockWritingAttempt(reservation.feedbackId())
                 .filter(attempt -> attempt.id() == reservation.attemptId() && attempt.isActiveAt(now()))

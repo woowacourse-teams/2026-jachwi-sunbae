@@ -31,24 +31,23 @@ public class FeedbackService {
     }
 
     public FeedbackReceipt submit(final long memberId, final SubmitFeedbackCommand command) {
-        return switch (reception.reserve(memberId, command.submissionId(), fingerprint(command))) {
+        byte[] fingerprint = fingerprint(command);
+        if (command.screenshots().isEmpty()) {
+            return reception.receiveWithoutAttachments(memberId, command, fingerprint);
+        }
+        return switch (reception.reserveWithAttachments(memberId, command.submissionId(), fingerprint)) {
             case Replayed replayed -> replayed.receipt();
-            case Reserved reserved -> submitReserved(memberId, command, reserved);
+            case Reserved reserved -> submitWithAttachments(memberId, command, reserved);
         };
     }
 
-    private FeedbackReceipt submitReserved(final long memberId, final SubmitFeedbackCommand command,
-                                           final Reserved reservation) {
+    private FeedbackReceipt submitWithAttachments(final long memberId, final SubmitFeedbackCommand command,
+                                                  final Reserved reservation) {
         try {
             uploadScreenshots(memberId, command, reservation);
-            return reception.complete(memberId, command, reservation);
+            return reception.completeWithAttachments(memberId, command, reservation);
         } catch (RuntimeException exception) {
-            // 커밋 응답만 유실된 경우의 완료 시도는 abandon의 상태 조건으로 보호한다.
-            try {
-                reception.abandon(reservation);
-            } catch (RuntimeException ignored) {
-                // DB 장애에서 남은 시도는 임대 만료 정리가 다시 처리한다.
-            }
+            queueFailedUploadForCleanup(reservation);
             if (exception instanceof FeedbackException feedbackException) {
                 throw feedbackException;
             }
@@ -56,11 +55,17 @@ public class FeedbackService {
         }
     }
 
+    private void queueFailedUploadForCleanup(final Reserved reservation) {
+        try {
+            // 접수 커밋의 응답만 유실된 경우 이미 완료된 시도는 정리 대상으로 바뀌지 않는다.
+            reception.abandon(reservation);
+        } catch (RuntimeException ignored) {
+            // DB 장애에서 남은 시도는 임대 만료 정리가 다시 처리한다.
+        }
+    }
+
     private void uploadScreenshots(final long memberId, final SubmitFeedbackCommand command,
                                    final Reserved reservation) {
-        if (command.screenshots().isEmpty()) {
-            return;
-        }
         if (!imageWorkers.tryAcquire()) {
             throw new FeedbackException(FEEDBACK_REQUEST_LIMIT_EXCEEDED, List.of(), 5L);
         }

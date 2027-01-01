@@ -1,10 +1,10 @@
 import { css } from '@emotion/css';
 import type { FormEvent } from 'react';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { useMember } from '@/features/auth/api/useCurrentMember';
-import { type FeedbackSubmission, feedbackTypes } from '@/features/feedback/model/feedback';
+import { feedbackTypes } from '@/features/feedback/model/feedback';
 import { useFeedbackSession } from '@/features/feedback/model/FeedbackSessionContext';
 import FeedbackScreenshots from '@/features/feedback/ui/FeedbackScreenshots';
 import { focusElement } from '@/shared/lib/focus/focusElement';
@@ -32,10 +32,8 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
   const id = useId();
   const typeRef = useRef<HTMLFieldSetElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
-  const newSubmissionRef = useRef<HTMLButtonElement>(null);
-  const [confirmNew, setConfirmNew] = useState(false);
   const model = useFeedbackSession();
-  const { draft, failure, received, sending, isSending } = model;
+  const { draft, failure, received, sending, isSending, canEdit, authenticationEnded } = model;
   const exit = useNavigationConfirmation(model.hasDraft, isSending);
 
   useDocumentTitle('의견 보내기');
@@ -45,27 +43,10 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
     if (field === 'content') focusElement(contentRef.current);
   };
 
-  const send = async (submission: FeedbackSubmission) => {
-    const result = await model.send(memberId, submission);
-    const field = result?.fields?.[0];
-    if (field !== undefined) focusField(field);
-  };
-
-  const startNew = () => {
-    const result = model.validateDraft();
-    if ('field' in result) focusField(result.field);
-    else void send(result.payload);
-  };
-
-  const submitDraft = (event: FormEvent<HTMLFormElement>) => {
+  const submitDraft = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSending()) return;
-    if (model.retry !== null) {
-      void send(model.retry);
-      return;
-    }
-    if (model.requiresNewConfirmation) setConfirmNew(true);
-    else startNew();
+    const field = await model.submit(memberId);
+    if (field !== undefined) focusField(field);
   };
 
   const goBack = () => {
@@ -119,7 +100,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                       name={`${id}-type`}
                       value={option.value}
                       checked={draft.type === option.value}
-                      disabled={sending || failure?.authenticationEnded}
+                      disabled={!canEdit}
                       onSelect={() => model.changeType(option.value)}
                       className={styles.choice}
                       markClassName={styles.radio}
@@ -144,7 +125,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                   value={draft.content}
                   error={model.contentError}
                   required
-                  readOnly={sending || failure?.authenticationEnded}
+                  readOnly={!canEdit}
                   rows={3}
                   placeholder="어떤 화면에서 무엇이 불편했는지 알려 주세요."
                   onChange={(event) => model.changeContent(event.currentTarget.value)}
@@ -158,7 +139,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
               </div>
               <FeedbackScreenshots
                 screenshots={draft.screenshots}
-                disabled={sending || failure?.authenticationEnded === true}
+                disabled={!canEdit}
                 serverError={model.fileError}
                 onAdd={model.addScreenshots}
                 onRemove={model.removeScreenshot}
@@ -175,12 +156,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
                 </div>
               </div>
             )}
-            {model.editedAfterFailure && (
-              <Button ref={newSubmissionRef} variant="secondary" disabled={sending} onClick={() => setConfirmNew(true)}>
-                수정한 내용으로 새 의견 보내기
-              </Button>
-            )}
-            {failure?.authenticationEnded ? (
+            {authenticationEnded ? (
               <Button variant="soft" size="large" onClick={returnToMy}>
                 마이페이지로 돌아가기
               </Button>
@@ -209,20 +185,6 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
         onCancel={() => exit.answer(false)}
         onConfirm={() => exit.answer(true)}
         returnFocusRef={exit.returnFocusRef}
-      />
-      <ConfirmDialog
-        isOpen={confirmNew}
-        title="수정한 내용으로 새 의견을 보낼까요?"
-        description="기존 의견은 이미 접수됐을 수 있어요. 수정한 내용은 별도의 의견으로 보냅니다."
-        cancelLabel="계속 작성"
-        confirmLabel="새 의견 보내기"
-        isConfirming={false}
-        onCancel={() => setConfirmNew(false)}
-        onConfirm={() => {
-          setConfirmNew(false);
-          startNew();
-        }}
-        returnFocusRef={newSubmissionRef}
       />
     </section>
   );

@@ -44,8 +44,8 @@ public class FeedbackRepository {
                 submissionId).stream().findFirst();
     }
 
-    public long insertSubmission(final long memberId, final String submissionId, final byte[] fingerprint,
-                                 final LocalDateTime now) {
+    public long insertPendingSubmission(final long memberId, final String submissionId, final byte[] fingerprint,
+                                        final LocalDateTime now) {
         var key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var statement = connection.prepareStatement("""
@@ -71,8 +71,8 @@ public class FeedbackRepository {
                 rs.getObject(3, LocalDateTime.class)), feedbackId).stream().findFirst();
     }
 
-    public FeedbackUploadAttempt reserve(final long feedbackId, final int number, final LocalDateTime now,
-                           final LocalDateTime leaseUntil) {
+    public FeedbackUploadAttempt reserveUpload(final long feedbackId, final int number, final LocalDateTime now,
+                                               final LocalDateTime leaseUntil) {
         jdbc.update("UPDATE feedback_submissions SET last_attempt_no = ?, updated_at = ? WHERE id = ?",
                 number, now, feedbackId);
         var key = new GeneratedKeyHolder();
@@ -112,15 +112,18 @@ public class FeedbackRepository {
         }
     }
 
-    public void commit(final long feedbackId, final long attemptId, final String category,
-                       final String content, final LocalDateTime now) {
+    public void markAttemptCommitted(final long attemptId) {
         jdbc.update("""
                 UPDATE feedback_upload_attempts SET state = 'COMMITTED', lease_until = NULL WHERE id = ?
                 """, attemptId);
+    }
+
+    public void markReceived(final long feedbackId, final String category, final String content,
+                             final LocalDateTime receivedAt, final LocalDateTime expiresAt) {
         jdbc.update("""
                 UPDATE feedback_submissions SET state = 'RECEIVED', category = ?, content = ?, review_state = 'NEW',
                     received_at = ?, expires_at = ?, updated_at = ? WHERE id = ?
-                """, category, content, now, now.plusDays(180), now, feedbackId);
+                """, category, content, receivedAt, expiresAt, receivedAt, feedbackId);
     }
 
     public void abandon(final long attemptId, final LocalDateTime cleanupAfter) {
