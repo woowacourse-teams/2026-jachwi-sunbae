@@ -1,9 +1,13 @@
 package com.jachwisunbae.feedback.storage;
 
+import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
+
+import com.jachwisunbae.common.exception.server.InternalSystemException;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 
@@ -29,10 +33,14 @@ public class FeedbackStorage {
     }
 
     public void upload(final String key, final String type, final byte[] bytes) {
-        s3.putObject(request -> request.bucket(bucket).key(key).contentType(type)
-                        .cacheControl("no-store")
-                        .overrideConfiguration(options -> options.apiCallTimeout(CALL_TIMEOUT)),
-                RequestBody.fromBytes(bytes));
+        try {
+            s3.putObject(request -> request.bucket(bucket).key(key).contentType(type)
+                            .cacheControl("no-store")
+                            .overrideConfiguration(options -> options.apiCallTimeout(CALL_TIMEOUT)),
+                    RequestBody.fromBytes(bytes));
+        } catch (SdkException exception) {
+            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "의견 첨부 저장에 실패했습니다.", exception);
+        }
     }
 
     public void delete(final String key) {

@@ -5,9 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jachwisunbae.feedback.service.FeedbackCleanupService;
 import com.jachwisunbae.feedback.storage.FeedbackStorage;
 import com.jachwisunbae.member.repository.MemberRepository;
 import com.jachwisunbae.support.IntegrationTest;
@@ -39,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -49,6 +53,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class FeedbackSubmissionIntegrationTest extends IntegrationTest {
@@ -67,6 +72,8 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     private MemberRepository members;
     @Autowired
     private TransactionTemplate transactions;
+    @Autowired
+    private FeedbackCleanupService cleanup;
     @MockitoBean
     private FeedbackStorage storage;
 
@@ -79,6 +86,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("같은 회원의 동일 요청에만 기존 접수 결과를 반환한다")
     void authenticatesAndReplaysOnlyIdenticalRequestsForSameMember() throws Exception {
         var member = login();
         var other = login();
@@ -99,6 +107,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("첨부 없는 의견을 동시에 제출해도 업로드 시도 없이 한 번만 접수한다")
     void concurrentTextOnlyRequestsReceiveOnceWithoutCreatingAnUploadAttempt() throws Exception {
         var member = login();
         String id = UUID.randomUUID().toString();
@@ -125,6 +134,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("Swagger에 요청과 첨부 형식, 접수 응답과 오류 계약을 제공한다")
     void documentsTheBoundRequestAndErrorResponse() throws Exception {
         var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
         var document = mapper.readTree(result.getResponse().getContentAsString());
@@ -137,6 +147,10 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         assertThat(request.path("feedback").path("$ref").asText()).endsWith("/FeedbackMetadataRequest");
         assertThat(request.path("screenshots").path("items").path("format").asText()).isEqualTo("binary");
 
+        var types = document.at("/components/schemas/FeedbackMetadataRequest/properties/type/enum");
+        assertThat(mapper.treeToValue(types, String[].class))
+                .containsExactlyInAnyOrder("BUG", "INCONVENIENCE", "SUGGESTION", "OTHER");
+
         var responses = endpoint.path("responses");
         for (String code : List.of("400", "401", "404", "429", "500")) {
             assertThat(responses.path(code).path("content").path(MediaType.APPLICATION_JSON_VALUE)
@@ -148,6 +162,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("숫자 본문과 중복 JSON 필드를 거절한다")
     void rejectsNumericContentAndDuplicateJsonFields() throws Exception {
         var member = login();
         String id = UUID.randomUUID().toString();
@@ -166,6 +181,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("일부 첨부 저장에 실패하면 다른 경로로 재시도하고 이전 파일만 삭제한다")
     void validatesFilesAndRetriesPartialUploadUsingNewObjectKeys() throws Exception {
         var member = login();
         byte[] bytes = png();
@@ -177,7 +193,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         String id = UUID.randomUUID().toString();
         stubStorageKeys();
         doThrow(new IllegalStateException("민감 파일명"))
-                .when(storage).upload(org.mockito.ArgumentMatchers.endsWith("/1/2"), eq("image/png"), any());
+                .when(storage).upload(endsWith("/1/2"), eq("image/png"), any());
         mvc.perform(authenticated(member, request(id, "두 장 첨부", bytes, bytes)))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_SUBMISSION_FAILED"));
@@ -199,9 +215,21 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 JOIN feedback_upload_attempts t ON a.attempt_id=t.id WHERE t.state='COMMITTED'
                 ORDER BY position
                 """, String.class)).hasSize(2).allMatch(key -> key.contains("/2/"));
+
+        clock.advance(Duration.ofMinutes(10));
+        cleanup.processDue();
+
+        verify(storage).delete(endsWith("/1/1"));
+        verify(storage).delete(endsWith("/1/2"));
+        verify(storage, times(2)).delete(anyString());
+        assertThat(jdbc.queryForList("SELECT state FROM feedback_upload_attempts", String.class))
+                .containsExactly("COMMITTED");
+        assertThat(jdbc.queryForList("SELECT storage_key FROM feedback_attachments", String.class))
+                .hasSize(2).allMatch(key -> key.contains("/2/"));
     }
 
     @Test
+    @DisplayName("동시 업로드는 한 번만 허용하고 한국 시간 자정에 한도를 초기화한다")
     void reservesOneConcurrentAttemptAndAppliesDailyLimitAtSeoulMidnight() throws Exception {
         clock.set(Instant.parse("2026-12-28T14:59:59Z"));
         var member = login();
@@ -211,6 +239,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         CountDownLatch putStarted = new CountDownLatch(1);
         CountDownLatch finishPut = new CountDownLatch(1);
         doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             putStarted.countDown();
             assertThat(finishPut.await(10, TimeUnit.SECONDS)).isTrue();
             return null;
@@ -243,6 +272,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("계정 통합 시 의견과 한도를 이전하고 탈퇴 시 첨부 삭제를 예약한다")
     void transfersCompletedFeedbackAndHidesItWhenTargetMemberWithdraws() throws Exception {
         var source = login();
         var target = login();
@@ -270,6 +300,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("업로드 도중 탈퇴하면 접수를 막고 임대 만료 후에 파일을 정리한다")
     void withdrawalQueuesAnInFlightAttachmentAfterItsLeaseAndPreventsReception() throws Exception {
         clock.set(Instant.parse("2026-12-28T04:00:00Z"));
         var member = login();
@@ -279,6 +310,7 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         CountDownLatch putStarted = new CountDownLatch(1);
         CountDownLatch finishPut = new CountDownLatch(1);
         doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             putStarted.countDown();
             assertThat(finishPut.await(10, TimeUnit.SECONDS)).isTrue();
             return null;
@@ -302,6 +334,42 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT state FROM feedback_submissions", String.class)).isEqualTo("HIDDEN");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_daily_quotas", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("보존 기간이 지나면 본문을 지우고 첨부 삭제가 실패하면 5분 뒤 다시 처리한다")
+    void retriesDeletionOfExpiredAttachments() throws Exception {
+        var member = login();
+        stubStorageKeys();
+        mvc.perform(authenticated(member, request(UUID.randomUUID().toString(), "만료될 의견", png())))
+                .andExpect(status().isCreated());
+        String key = jdbc.queryForObject("SELECT storage_key FROM feedback_attachments", String.class);
+        doThrow(new IllegalStateException("일시적인 삭제 실패")).doNothing().when(storage).delete(key);
+
+        clock.advance(Duration.ofDays(180));
+        cleanup.processDue();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM feedback_submissions
+                WHERE state = 'HIDDEN' AND content IS NULL AND request_fingerprint IS NULL
+                """, Integer.class)).isOne();
+        verify(storage, never()).delete(anyString());
+
+        clock.advance(Duration.ofMinutes(10));
+        cleanup.processDue();
+        assertThat(jdbc.queryForObject("""
+                SELECT cleanup_after FROM feedback_upload_attempts
+                WHERE state = 'PURGE_PENDING' AND cleanup_failures = 1
+                """, LocalDateTime.class)).isEqualTo(LocalDateTime.now(clock).plusMinutes(5));
+        assertThat(jdbc.queryForObject("SELECT storage_key FROM feedback_attachments", String.class)).isEqualTo(key);
+        clock.advance(Duration.ofMinutes(4));
+        cleanup.processDue();
+        verify(storage).delete(key);
+
+        clock.advance(Duration.ofMinutes(1));
+        cleanup.processDue();
+        verify(storage, times(2)).delete(key);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_attachments", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_upload_attempts", Integer.class)).isZero();
     }
 
     private void stubStorageKeys() {

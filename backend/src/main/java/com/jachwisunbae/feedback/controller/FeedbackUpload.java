@@ -4,14 +4,15 @@ import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_INV
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_INVALID_INPUT;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jachwisunbae.feedback.service.FeedbackException;
+import com.jachwisunbae.common.exception.client.InvalidInputException;
+import com.jachwisunbae.common.exception.server.InternalSystemException;
 import com.jachwisunbae.feedback.controller.dto.request.FeedbackMetadataRequest;
 import com.jachwisunbae.feedback.controller.dto.request.FeedbackSubmissionRequest;
 import jakarta.servlet.http.Part;
@@ -60,7 +61,7 @@ public class FeedbackUpload {
         if (screenshots.size() > 3) {
             throw attachmentError("screenshots");
         }
-        FeedbackMetadataRequest body = readMetadata(metadata).validated();
+        FeedbackMetadataRequest body = readMetadata(metadata);
         List<byte[]> files = new ArrayList<>();
         for (int index = 0; index < screenshots.size(); index++) {
             files.add(readScreenshot(screenshots.get(index), index));
@@ -88,7 +89,7 @@ public class FeedbackUpload {
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw inputError("feedback");
         } catch (IOException exception) {
-            throw new FeedbackException(FEEDBACK_SUBMISSION_FAILED);
+            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "의견 요청을 읽을 수 없습니다.", exception);
         }
     }
 
@@ -104,7 +105,7 @@ public class FeedbackUpload {
             }
             return bytes;
         } catch (IOException exception) {
-            throw new FeedbackException(FEEDBACK_SUBMISSION_FAILED);
+            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "의견 요청을 읽을 수 없습니다.", exception);
         }
     }
 
@@ -119,11 +120,11 @@ public class FeedbackUpload {
         }
     }
 
-    private static FeedbackException inputError(final String field) {
-        return new FeedbackException(FEEDBACK_INVALID_INPUT, List.of(field), null);
+    private static InvalidInputException inputError(final String field) {
+        return InvalidInputException.forField(FEEDBACK_INVALID_INPUT, field);
     }
 
-    private static FeedbackException attachmentError(final String field) {
-        return new FeedbackException(FEEDBACK_INVALID_ATTACHMENT, List.of(field), null);
+    private static InvalidInputException attachmentError(final String field) {
+        return InvalidInputException.forField(FEEDBACK_INVALID_ATTACHMENT, field);
     }
 }

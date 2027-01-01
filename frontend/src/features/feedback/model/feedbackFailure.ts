@@ -3,7 +3,7 @@ import { ApiError } from '@/features/auth/api/apiClient';
 type FeedbackFailure = {
   title: string;
   description: string;
-} & ({ kind: 'edit'; fields: readonly string[] } | { kind: 'retry' } | { kind: 'authentication-ended' });
+} & ({ kind: 'edit'; fields: readonly string[] } | { kind: 'retry' | 'limited' | 'new' | 'authentication-ended' });
 
 const repair = (fields: readonly string[]): FeedbackFailure => ({
   kind: 'edit',
@@ -12,7 +12,9 @@ const repair = (fields: readonly string[]): FeedbackFailure => ({
   fields,
 });
 
-export const getFeedbackFailure = (error: unknown): FeedbackFailure => {
+export const getFeedbackFailure = (error: unknown, previous: FeedbackFailure | null): FeedbackFailure => {
+  // 재시도가 요청 제한에 걸려도 이전 전송의 접수 여부는 여전히 알 수 없다.
+  const limitKind = previous?.kind === 'retry' ? 'retry' : 'limited';
   if (error instanceof ApiError) {
     if (error.kind === 'authentication-ended' || error.status === 401)
       return {
@@ -29,30 +31,29 @@ export const getFeedbackFailure = (error: unknown): FeedbackFailure => {
         return {
           title: '오늘 보낼 수 있는 의견을 모두 보냈어요',
           description: '작성한 내용과 첨부는 남아 있어요. 한국 시간으로 자정 이후에 다시 보내 주세요.',
-          kind: 'retry',
+          kind: limitKind,
         };
       case 'FEEDBACK_REQUEST_LIMIT_EXCEEDED':
+        return {
+          title: '잠시 후 다시 보내 주세요',
+          description:
+            error.retryAfterSeconds === null
+              ? '요청이 많아 지금은 보낼 수 없어요.'
+              : `${error.retryAfterSeconds}초 후에 다시 보낼 수 있어요.`,
+          kind: limitKind,
+        };
       case 'FEEDBACK_SUBMISSION_IN_PROGRESS':
         return {
           title: '아직 의견 접수를 확인할 수 없어요',
-          description:
-            error.retryAfterSeconds === null
-              ? '작성한 내용과 첨부는 남아 있어요. 잠시 후 다시 보내 주세요.'
-              : `작성한 내용과 첨부는 남아 있어요. ${error.retryAfterSeconds}초 후 다시 보내 주세요.`,
+          description: '같은 의견을 보내고 있어요. 잠시 후 다시 보내 주세요.',
           kind: 'retry',
         };
       case 'FEEDBACK_SUBMISSION_MISMATCH':
-        return {
-          title: '이 제출을 다시 보낼 수 없어요',
-          description: '보낼 내용이 맞는지 확인한 뒤 새 의견으로 보내 주세요.',
-          kind: 'edit',
-          fields: [],
-        };
       case 'FEEDBACK_NOT_AVAILABLE':
         return {
-          title: '의견 접수를 이용할 수 없어요',
-          description: '잠시 후 다시 시도해 주세요. 작성한 내용과 첨부는 남아 있어요.',
-          kind: 'retry',
+          title: '이 제출을 다시 보낼 수 없어요',
+          description: '작성한 내용을 확인한 뒤 새 의견으로 보내 주세요.',
+          kind: 'new',
         };
       default:
         if (error.status === 413) return repair(['screenshots']);

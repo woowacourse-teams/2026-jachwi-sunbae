@@ -3,12 +3,13 @@ package com.jachwisunbae.feedback.service;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_INVALID_ATTACHMENT;
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
 
+import com.jachwisunbae.common.exception.client.InvalidInputException;
+import com.jachwisunbae.common.exception.server.InternalSystemException;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.CRC32;
@@ -64,10 +65,10 @@ record FeedbackImage(String mediaType, byte[] bytes) {
         }) {
             // 표준 writer로 픽셀만 다시 저장해 EXIF와 파일 메타데이터를 제거한다.
             if (!ImageIO.write(pixels, format, output)) {
-                throw new FeedbackException(FEEDBACK_SUBMISSION_FAILED);
+                throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷 인코딩에 실패했습니다.");
             }
         } catch (IOException exception) {
-            throw new FeedbackException(FEEDBACK_SUBMISSION_FAILED);
+            throw new InternalSystemException(FEEDBACK_SUBMISSION_FAILED, "스크린샷 인코딩에 실패했습니다.");
         }
         if (buffer.size() == 0 || buffer.size() > MAX_BYTES) {
             throw invalid(index);
@@ -178,8 +179,8 @@ record FeedbackImage(String mediaType, byte[] bytes) {
         return true;
     }
 
-    static FeedbackException invalid(final int index) {
-        return new FeedbackException(FEEDBACK_INVALID_ATTACHMENT, List.of("screenshots[" + index + "]"), null);
+    private static InvalidInputException invalid(final int index) {
+        return InvalidInputException.forField(FEEDBACK_INVALID_ATTACHMENT, "screenshots[" + index + "]");
     }
 
     private static boolean validPngChecksum(final byte[] bytes, final int offset, final int length) {

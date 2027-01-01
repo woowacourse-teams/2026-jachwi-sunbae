@@ -11,6 +11,6 @@ public record FeedbackSubmissionRequest(
                 description = "JPEG, PNG, WebP 정적 이미지. 장당 최대 5MiB")) List<byte[]> screenshots) {
 
     public SubmitFeedbackCommand toCommand() {
-        return new SubmitFeedbackCommand(feedback.submissionId(), feedback.type(), feedback.content(), screenshots);
+        return new SubmitFeedbackCommand(feedback.submissionId(), feedback.toDomain(), screenshots);
     }
 }

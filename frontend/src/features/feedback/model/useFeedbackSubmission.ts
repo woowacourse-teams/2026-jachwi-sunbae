@@ -60,7 +60,8 @@ export const useFeedbackSubmission = (key: string | null) => {
   const fields = failure?.kind === 'edit' ? failure.fields : [];
   const received = submission.status === 'received';
   const authenticationEnded = failure?.kind === 'authentication-ended';
-  const canEdit = submission.status !== 'sending' && retry === null && !authenticationEnded;
+  const canEdit =
+    submission.status === 'idle' || failure?.kind === 'edit' || failure?.kind === 'new' || failure?.kind === 'limited';
 
   const update = (change: (previous: Session) => Session) =>
     setSession((previous) => (previous.activeRequest === activeRequest ? change(previous) : previous));
@@ -121,11 +122,12 @@ export const useFeedbackSubmission = (key: string | null) => {
       update((previous) => ({ ...previous, draft: emptyDraft(), submission: { status: 'received' } }));
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
-      const result = getFeedbackFailure(error);
+      const result = getFeedbackFailure(error, failure);
+      const keepRequest = result.kind === 'retry' || result.kind === 'limited';
       update((previous) => ({
         ...previous,
         draft: result.kind === 'authentication-ended' ? emptyDraft() : previous.draft,
-        submission: { status: 'failed', failure: result, retry: result.kind === 'retry' ? payload : null },
+        submission: { status: 'failed', failure: result, retry: keepRequest ? payload : null },
       }));
       return result.kind === 'edit' ? result.fields[0] : undefined;
     } finally {
@@ -143,7 +145,7 @@ export const useFeedbackSubmission = (key: string | null) => {
     authenticationEnded,
     isSending,
     sending: submission.status === 'sending',
-    submitLabel: retry === null ? '의견 보내기' : '다시 보내기',
+    submitLabel: failure?.kind === 'new' ? '새 의견 보내기' : retry === null ? '의견 보내기' : '다시 보내기',
     typeError:
       (session.validate && draft.type === null) || fields.includes('type') ? '의견 유형을 선택해 주세요.' : undefined,
     contentError:

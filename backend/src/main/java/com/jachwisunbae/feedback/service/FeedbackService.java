@@ -1,11 +1,11 @@
 package com.jachwisunbae.feedback.service;
 
 import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_REQUEST_LIMIT_EXCEEDED;
-import static com.jachwisunbae.common.exception.errorcode.ErrorCode.FEEDBACK_SUBMISSION_FAILED;
 
+import com.jachwisunbae.common.exception.client.RateLimitExceededException;
 import com.jachwisunbae.feedback.domain.FeedbackAttachment;
-import com.jachwisunbae.feedback.service.FeedbackReception.Replayed;
-import com.jachwisunbae.feedback.service.FeedbackReception.Reserved;
+import com.jachwisunbae.feedback.service.FeedbackReceptionService.Replayed;
+import com.jachwisunbae.feedback.service.FeedbackReceptionService.Reserved;
 import com.jachwisunbae.feedback.service.dto.command.SubmitFeedbackCommand;
 import com.jachwisunbae.feedback.service.dto.result.FeedbackReceipt;
 import com.jachwisunbae.feedback.storage.FeedbackStorage;
@@ -21,11 +21,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class FeedbackService {
 
-    private final FeedbackReception reception;
+    private final FeedbackReceptionService reception;
     private final FeedbackStorage storage;
     private final Semaphore imageWorkers = new Semaphore(2);
 
-    public FeedbackService(final FeedbackReception reception, final FeedbackStorage storage) {
+    public FeedbackService(final FeedbackReceptionService reception, final FeedbackStorage storage) {
         this.reception = reception;
         this.storage = storage;
     }
@@ -48,10 +48,7 @@ public class FeedbackService {
             return reception.completeWithAttachments(memberId, command, reservation);
         } catch (RuntimeException exception) {
             queueFailedUploadForCleanup(reservation);
-            if (exception instanceof FeedbackException feedbackException) {
-                throw feedbackException;
-            }
-            throw new FeedbackException(FEEDBACK_SUBMISSION_FAILED);
+            throw exception;
         }
     }
 
@@ -67,7 +64,7 @@ public class FeedbackService {
     private void uploadScreenshots(final long memberId, final SubmitFeedbackCommand command,
                                    final Reserved reservation) {
         if (!imageWorkers.tryAcquire()) {
-            throw new FeedbackException(FEEDBACK_REQUEST_LIMIT_EXCEEDED, List.of(), 5L);
+            throw new RateLimitExceededException(FEEDBACK_REQUEST_LIMIT_EXCEEDED, "이미지 처리 한도 초과", 5L);
         }
         try {
             List<FeedbackImage> images = new ArrayList<>();
@@ -91,8 +88,8 @@ public class FeedbackService {
     private static byte[] fingerprint(final SubmitFeedbackCommand command) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            append(digest, command.type().getBytes(StandardCharsets.UTF_8));
-            append(digest, command.content().getBytes(StandardCharsets.UTF_8));
+            append(digest, command.feedback().type().name().getBytes(StandardCharsets.UTF_8));
+            append(digest, command.feedback().content().getBytes(StandardCharsets.UTF_8));
             command.screenshots().forEach(file -> append(digest, file));
             return digest.digest();
         } catch (NoSuchAlgorithmException exception) {

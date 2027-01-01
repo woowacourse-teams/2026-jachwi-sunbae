@@ -20,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
@@ -49,11 +50,17 @@ public class GlobalExceptionHandler {
             final JachwiException exception,
             final HttpServletRequest request) {
         HttpStatus status = statusOf(exception);
-        if (status.is5xxServerError()) {
-            RequestLoggingFilter.recordHandledServerError(request, exception);
+        ErrorCode code = exception.getErrorCode();
+        logJachwiException(exception, status, request);
+        if (exception instanceof InvalidInputException invalid && invalid.getField() != null) {
+            return response(status, code, List.of(new FieldErrorResponse(invalid.getField(), code.publicMessage())));
         }
-        logJachwiException(exception, status);
-        return response(status, exception.getErrorCode());
+        if (exception instanceof RateLimitExceededException limit && limit.getRetryAfterSeconds() != null) {
+            return ResponseEntity.status(status)
+                    .header(HttpHeaders.RETRY_AFTER, limit.getRetryAfterSeconds().toString())
+                    .body(new ErrorResponse(code.name(), code.publicMessage()));
+        }
+        return response(status, code);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -155,6 +162,7 @@ public class GlobalExceptionHandler {
             if (exception instanceof MultipartException || exception instanceof ServletException) {
                 return feedbackInputError(ErrorCode.FEEDBACK_INVALID_INPUT, "feedback");
             }
+            log.error("Unexpected feedback error: type={}", exception.getClass().getSimpleName());
             return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.FEEDBACK_SUBMISSION_FAILED);
         }
         RequestLoggingFilter.recordHandledServerError(request, exception);
@@ -220,7 +228,15 @@ public class GlobalExceptionHandler {
     }
 
     // 서버가 고쳐야 하는 실패만 Stack Trace와 함께 ERROR로 남긴다.
-    private void logJachwiException(final JachwiException exception, final HttpStatus status) {
+    private void logJachwiException(final JachwiException exception, final HttpStatus status,
+                                    final HttpServletRequest request) {
+        // 의견에는 요청 본문이나 저장소 키가 예외 원인에 포함될 수 있다.
+        if (ApiRequestPath.isWithin(request, "/api/feedbacks")) {
+            return;
+        }
+        if (status.is5xxServerError()) {
+            RequestLoggingFilter.recordHandledServerError(request, exception);
+        }
         String message = "{}: code={}, status={}, debugMessage={}";
         String type = exception.getClass().getSimpleName();
         if (exception instanceof ServerException) {
