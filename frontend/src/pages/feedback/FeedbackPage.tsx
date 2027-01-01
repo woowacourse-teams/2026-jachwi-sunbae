@@ -158,7 +158,7 @@ const FeedbackForm = ({ memberId }: { memberId: number }) => {
             )}
             {authenticationEnded ? (
               <Button variant="soft" size="large" onClick={returnToMy}>
-                마이페이지로 돌아가기
+                {model.submitLabel}
               </Button>
             ) : (
               <Button

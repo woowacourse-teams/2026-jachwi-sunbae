@@ -1,18 +1,30 @@
 import { ApiError } from '@/features/auth/api/apiClient';
 
-type FeedbackFailure = {
+import type { FeedbackSubmission } from './feedback';
+
+const failureActions = {
+  edit: { canEdit: true, reuseRequest: false, submitLabel: '의견 보내기' },
+  limited: { canEdit: true, reuseRequest: true, submitLabel: '다시 보내기' },
+  retry: { canEdit: false, reuseRequest: true, submitLabel: '다시 보내기' },
+  new: { canEdit: true, reuseRequest: false, submitLabel: '새 의견 보내기' },
+  'authentication-ended': { canEdit: false, reuseRequest: false, submitLabel: '마이페이지로 돌아가기' },
+};
+
+type FailureNotice = {
+  kind: keyof typeof failureActions;
   title: string;
   description: string;
-} & ({ kind: 'edit'; fields: readonly string[] } | { kind: 'retry' | 'limited' | 'new' | 'authentication-ended' });
+  fields?: readonly string[];
+};
 
-const repair = (fields: readonly string[]): FeedbackFailure => ({
+const repair = (fields: readonly string[]): FailureNotice => ({
   kind: 'edit',
   title: '의견을 보내기 전에 입력을 확인해 주세요',
   description: '표시된 항목을 수정한 뒤 보내 주세요.',
   fields,
 });
 
-export const getFeedbackFailure = (error: unknown, previous: FeedbackFailure | null): FeedbackFailure => {
+const describeFailure = (error: unknown, previous: FailureNotice | null): FailureNotice => {
   // 재시도가 요청 제한에 걸려도 이전 전송의 접수 여부는 여전히 알 수 없다.
   const limitKind = previous?.kind === 'retry' ? 'retry' : 'limited';
   if (error instanceof ApiError) {
@@ -64,5 +76,17 @@ export const getFeedbackFailure = (error: unknown, previous: FeedbackFailure | n
     title: '의견 접수를 확인하지 못했어요',
     description: '작성한 내용과 첨부는 남아 있어요. 연결 상태를 확인한 뒤 같은 의견을 다시 보내 주세요.',
     kind: 'retry',
+  };
+};
+
+export const getFeedbackFailure = (error: unknown, previous: FailureNotice | null, request: FeedbackSubmission) => {
+  const notice = describeFailure(error, previous);
+  const action = failureActions[notice.kind];
+  return {
+    ...notice,
+    canEdit: action.canEdit,
+    submitLabel: action.submitLabel,
+    retry: action.reuseRequest ? request : null,
+    authenticationEnded: notice.kind === 'authentication-ended',
   };
 };

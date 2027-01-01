@@ -110,14 +110,33 @@ describe('의견 보내기 화면', () => {
       .mockResolvedValueOnce(receipt);
     await user.click(screen.getByRole('radio', { name: '기타' }));
     await user.type(screen.getByRole('textbox', { name: '내용' }), '확인할 의견');
+    const screenshot = new File(['capture'], 'retry.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [screenshot] } });
     await user.click(screen.getByRole('button', { name: '의견 보내기' }));
     await user.click(screen.getByRole('button', { name: '다시 보내기' }));
 
     expect(screen.getByRole('textbox', { name: '내용' })).toHaveAttribute('readonly');
     await user.click(screen.getByRole('button', { name: '다시 보내기' }));
     const [first, second, third] = vi.mocked(submitFeedback).mock.calls;
+    expect(first?.[2].screenshots).toEqual([screenshot]);
     expect(second?.[2]).toEqual(first?.[2]);
     expect(third?.[2]).toEqual(first?.[2]);
+  });
+
+  it('인증이 종료되면 초안과 첨부를 지우고 마이페이지 복귀만 허용한다', async () => {
+    const user = userEvent.setup();
+    openPage();
+    vi.mocked(submitFeedback).mockRejectedValueOnce(new ApiError({ kind: 'authentication-ended' }));
+    await user.click(screen.getByRole('radio', { name: '기타' }));
+    await user.type(screen.getByRole('textbox', { name: '내용' }), '삭제할 의견');
+    const screenshot = new File(['capture'], 'private.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('스크린샷 파일 선택'), { target: { files: [screenshot] } });
+    await user.click(screen.getByRole('button', { name: '의견 보내기' }));
+
+    expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('');
+    expect(screen.queryByText('private.png')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /보내기/ })).not.toBeInTheDocument();
+    expect(screen.getByText('마이페이지로 돌아가기').closest('button')).toBeEnabled();
   });
 
   it('사용할 수 없는 제출 ID는 새 의견으로 보낼 때 교체한다', async () => {

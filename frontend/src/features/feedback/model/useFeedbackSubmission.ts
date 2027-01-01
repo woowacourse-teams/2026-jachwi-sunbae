@@ -17,10 +17,7 @@ import { getFeedbackFailure } from './feedbackFailure';
 type DraftValidation = { field: 'type' | 'content' } | { payload: FeedbackSubmission };
 type Failure = ReturnType<typeof getFeedbackFailure>;
 type SubmissionState =
-  | { status: 'idle' }
-  | { status: 'sending' }
-  | { status: 'failed'; failure: Failure; retry: FeedbackSubmission | null }
-  | { status: 'received' };
+  { status: 'idle' } | { status: 'sending' } | { status: 'failed'; failure: Failure } | { status: 'received' };
 
 type Draft = { type: FeedbackType | null; content: string; screenshots: Screenshot[] };
 
@@ -56,12 +53,10 @@ export const useFeedbackSubmission = (key: string | null) => {
   useAbortOnUnmount(activeRequest);
 
   const failure = submission.status === 'failed' ? submission.failure : null;
-  const retry = submission.status === 'failed' ? submission.retry : null;
-  const fields = failure?.kind === 'edit' ? failure.fields : [];
+  const fields = failure?.fields ?? [];
   const received = submission.status === 'received';
-  const authenticationEnded = failure?.kind === 'authentication-ended';
-  const canEdit =
-    submission.status === 'idle' || failure?.kind === 'edit' || failure?.kind === 'new' || failure?.kind === 'limited';
+  const authenticationEnded = failure?.authenticationEnded ?? false;
+  const canEdit = failure?.canEdit ?? submission.status === 'idle';
 
   const update = (change: (previous: Session) => Session) =>
     setSession((previous) => (previous.activeRequest === activeRequest ? change(previous) : previous));
@@ -110,7 +105,7 @@ export const useFeedbackSubmission = (key: string | null) => {
 
   const submit = async (memberId: number): Promise<string | undefined> => {
     if (isSending() || received || authenticationEnded) return;
-    const request = retry === null ? validateDraft() : { payload: retry };
+    const request = failure?.retry ? { payload: failure.retry } : validateDraft();
     if ('field' in request) return request.field;
     const { payload } = request;
     const controller = new AbortController();
@@ -122,14 +117,13 @@ export const useFeedbackSubmission = (key: string | null) => {
       update((previous) => ({ ...previous, draft: emptyDraft(), submission: { status: 'received' } }));
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
-      const result = getFeedbackFailure(error, failure);
-      const keepRequest = result.kind === 'retry' || result.kind === 'limited';
+      const result = getFeedbackFailure(error, failure, payload);
       update((previous) => ({
         ...previous,
-        draft: result.kind === 'authentication-ended' ? emptyDraft() : previous.draft,
-        submission: { status: 'failed', failure: result, retry: keepRequest ? payload : null },
+        draft: result.authenticationEnded ? emptyDraft() : previous.draft,
+        submission: { status: 'failed', failure: result },
       }));
-      return result.kind === 'edit' ? result.fields[0] : undefined;
+      return result.fields?.[0];
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
     }
@@ -145,7 +139,7 @@ export const useFeedbackSubmission = (key: string | null) => {
     authenticationEnded,
     isSending,
     sending: submission.status === 'sending',
-    submitLabel: failure?.kind === 'new' ? '새 의견 보내기' : retry === null ? '의견 보내기' : '다시 보내기',
+    submitLabel: failure?.submitLabel ?? '의견 보내기',
     typeError:
       (session.validate && draft.type === null) || fields.includes('type') ? '의견 유형을 선택해 주세요.' : undefined,
     contentError:
