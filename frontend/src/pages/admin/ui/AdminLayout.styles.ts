@@ -64,17 +64,26 @@ export const brand = css`
     display: grid;
     gap: 0.12rem;
   }
-  & img {
-    height: 2.2rem;
-    width: 2.2rem;
-    object-fit: contain;
-    border-radius: var(--radius-sm);
-    background: var(--color-brand-yellow);
-  }
   & small {
     font-size: 0.68rem;
     font-weight: 550;
     color: var(--color-ink-soft);
+  }
+`;
+
+export const brandHome = css`
+  display: block;
+  flex: none;
+  border-radius: var(--radius-md);
+
+  & img {
+    display: block;
+    border-radius: inherit;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 3px;
   }
 `;
 

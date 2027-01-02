@@ -1,10 +1,12 @@
 import { css, cx } from '@emotion/css';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import type { AdminSession } from '@/features/admin/api/adminApi';
 import { useAdminAccess } from '@/features/admin/api/useAdminAccess';
-import brandMark from '@/shared/assets/illustrations/logo-duck-empty.webp';
+import { LOGO_DUCK } from '@/shared/assets/imageAssets';
 import useDocumentTitle from '@/shared/lib/hooks/useDocumentTitle';
+import { HOME_PATH } from '@/shared/lib/navigation/appPaths';
 import { Button } from '@/shared/ui/button/Button';
 import PageLoading from '@/shared/ui/page-loading/PageLoading';
 
@@ -27,7 +29,9 @@ type Menu = (typeof menus)[number]['id'];
 
 const Brand = () => (
   <div className={layout.brand}>
-    <img src={brandMark} alt="" />
+    <Link className={layout.brandHome} to={HOME_PATH} aria-label="자취선배 홈">
+      <img src={LOGO_DUCK.src} srcSet={`${LOGO_DUCK.src} 1x, ${LOGO_DUCK.src2x} 2x`} width={40} height={40} alt="" />
+    </Link>
     <span>
       자취선배<small>운영 관리자</small>
     </span>
