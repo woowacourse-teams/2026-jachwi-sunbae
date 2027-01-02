@@ -11,7 +11,7 @@ type State =
   | { status: 'error'; error: unknown }
   | { status: 'complete'; search: AdminPostHogSearch; result: AdminPostHogResult };
 
-export const useAdminPostHog = (accessCode: string, onUnauthorized: () => void) => {
+export const useAdminPostHog = (onUnauthorized: () => void) => {
   const config = usePublicConfig();
   const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<State>({ status: 'idle' });
@@ -23,7 +23,7 @@ export const useAdminPostHog = (accessCode: string, onUnauthorized: () => void) 
     const timeout = setTimeout(() => controller.abort(new DOMException('조회 시간 초과', 'TimeoutError')), 20000);
     setState({ status: 'loading' });
     try {
-      const result = await fetchAdminPostHogErrors(config, accessCode, conditions, controller.signal);
+      const result = await fetchAdminPostHogErrors(config, conditions, controller.signal);
       if (!Array.isArray(result.events)) throw new AdminApiError(null, 'ADMIN_POSTHOG_UNAVAILABLE');
       if (!controller.signal.aborted) setState({ status: 'complete', search: conditions, result });
     } catch (error) {

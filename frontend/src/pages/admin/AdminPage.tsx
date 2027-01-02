@@ -1,130 +1,162 @@
-import { css } from '@emotion/css';
+import { css, cx } from '@emotion/css';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
+import type { AdminSession } from '@/features/admin/api/adminApi';
 import { useAdminAccess } from '@/features/admin/api/useAdminAccess';
+import { LOGO_DUCK } from '@/shared/assets/imageAssets';
 import useDocumentTitle from '@/shared/lib/hooks/useDocumentTitle';
+import { HOME_PATH } from '@/shared/lib/navigation/appPaths';
 import { Button } from '@/shared/ui/button/Button';
+import PageLoading from '@/shared/ui/page-loading/PageLoading';
 
 import AdminDashboard from './ui/AdminDashboard';
 import AdminErrorExplorer from './ui/AdminErrorExplorer';
+import AdminFeedback from './ui/AdminFeedback';
 import AdminLogin from './ui/AdminLogin';
+import AdminMonitoringLinks from './ui/AdminMonitoringLinks';
+import AdminServiceData from './ui/AdminServiceData';
+
+import * as layout from './ui/AdminLayout.styles';
+
+const menus = [
+  { id: 'dashboard', label: '대시보드' },
+  { id: 'feedback', label: '의견 관리' },
+  { id: 'data', label: '서비스 데이터' },
+  { id: 'logs', label: '오류 조회' },
+] as const;
+type Menu = (typeof menus)[number]['id'];
+
+const Brand = () => (
+  <div className={layout.brand}>
+    <Link className={layout.brandHome} to={HOME_PATH} aria-label="자취선배 홈">
+      <img src={LOGO_DUCK.src} srcSet={`${LOGO_DUCK.src} 1x, ${LOGO_DUCK.src2x} 2x`} width={40} height={40} alt="" />
+    </Link>
+    <span>
+      자취선배<small>운영 관리자</small>
+    </span>
+  </div>
+);
 
 const AdminPage = () => {
   useDocumentTitle('운영 관리자');
   const auth = useAdminAccess();
-  const [menu, setMenu] = useState<'dashboard' | 'logs'>('dashboard');
-  return (
-    <main className={styles.page + ' ph-no-capture ph-sensitive'}>
-      <header className={styles.header}>
-        <div>
-          <p>자취선배 · 읽기 전용 운영 도구</p>
-          <h1>운영 관리자</h1>
+
+  if (!auth.access) {
+    return (
+      <main className={cx(entry, 'ph-no-capture ph-sensitive')}>
+        <header className={top}>
+          <Brand />
+        </header>
+        <div className={layout.content}>
+          {auth.isChecking ? (
+            <PageLoading label="관리자 세션 확인 중" />
+          ) : auth.logoutFailed ? (
+            <section className={cx(layout.panel, layout.stack)} aria-label="관리자 로그아웃">
+              <p role="alert">서버에서 로그아웃을 확인하지 못했습니다.</p>
+              <Button variant="secondary" isLoading={auth.isChanging} onClick={() => void auth.logout()}>
+                로그아웃 다시 시도
+              </Button>
+            </section>
+          ) : (
+            <AdminLogin login={auth.login} error={auth.error} expired={auth.expired} isChanging={auth.isChanging} />
+          )}
         </div>
-        {auth.access !== null && (
-          <Button
-            variant="neutral"
-            onClick={() => {
-              setMenu('dashboard');
-              auth.logout();
-            }}
-          >
-            관리자 로그아웃
-          </Button>
-        )}
-      </header>
-      {auth.access === null ? (
-        <AdminLogin login={auth.login} isChanging={auth.isChanging} error={auth.error} />
-      ) : (
-        <>
-          <nav className={styles.menu} aria-label="관리자 메뉴">
-            <Button variant="neutral" aria-pressed={menu === 'dashboard'} onClick={() => setMenu('dashboard')}>
-              대시보드·회원
-            </Button>
-            <Button variant="neutral" aria-pressed={menu === 'logs'} onClick={() => setMenu('logs')}>
-              오류 조회
-            </Button>
-          </nav>
-          <div hidden={menu !== 'dashboard'}>
-            <AdminDashboard accessCode={auth.access.code} summary={auth.access.summary} onUnauthorized={auth.logout} />
-          </div>
-          {menu === 'logs' && <AdminErrorExplorer accessCode={auth.access.code} onUnauthorized={auth.logout} />}
-          <section aria-labelledby="admin-monitoring-title">
-            <h2 id="admin-monitoring-title">운영 모니터링</h2>
-            <p>각 서비스의 별도 운영 권한이 필요합니다. PostHog 오류의 request_id로 CloudWatch 로그를 검색하세요.</p>
-            <ul>
-              <li>
-                <a
-                  href="https://ap-northeast-2.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-2#dashboards/dashboard/jachwi-sunbae-operations"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  CloudWatch 운영 대시보드 ↗
-                </a>
-              </li>
-              <li>
-                <a href="https://us.posthog.com/project/579863" target="_blank" rel="noopener noreferrer">
-                  PostHog 오류 추적 ↗
-                </a>
-              </li>
-            </ul>
-          </section>
-        </>
-      )}
-    </main>
+      </main>
+    );
+  }
+
+  return (
+    <AdminWorkspace
+      key={auth.access.adminId}
+      session={auth.access}
+      onUnauthorized={auth.expire}
+      onLogout={() => void auth.logout()}
+    />
   );
 };
-const styles = {
-  menu: css`
-    label: AdminPage-menu;
-    display: flex;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
-  `,
-  page: css`
-    label: AdminPage-page;
-    max-width: 72rem;
-    margin: 0 auto;
-    padding: clamp(1rem, 4vw, 3rem);
-    color: #1c2939;
-    & h1 {
-      font-size: 1.75rem;
-      font-weight: 700;
-      margin: 0.5rem 0;
-    }
-    & h2 {
-      font-size: 1.25rem;
-      font-weight: 700;
-      margin-bottom: 0.75rem;
-    }
-    & section {
-      margin-top: 2rem;
-    }
-    & p {
-      line-height: 1.6;
-    }
-    & a {
-      color: #164b86;
-      text-decoration: underline;
-    }
-    & ul {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.5rem;
-      padding: 1rem 0;
-    }
-    & [role='alert'] {
-      color: #a62121;
-    }
-  `,
-  header: css`
-    label: AdminPage-header;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 1.25rem;
-    border-bottom: 1px solid #dfe3e8;
-  `,
+
+type WorkspaceProps = { session: AdminSession; onUnauthorized: () => void; onLogout: () => void };
+const AdminWorkspace = ({ session, onUnauthorized, onLogout }: WorkspaceProps) => {
+  const [menu, setMenu] = useState<Menu>('dashboard');
+  const [feedback, setFeedback] = useState<{ id: string | null; pending: boolean }>({ id: null, pending: false });
+
+  return (
+    <div className={cx(layout.shell, 'ph-no-capture ph-sensitive')}>
+      <aside className={layout.sidebar}>
+        <Brand />
+        <nav aria-label="관리자 메뉴">
+          {menus.map(({ id, label }) => (
+            <Button
+              key={id}
+              variant="neutral"
+              aria-current={menu === id ? 'page' : undefined}
+              onClick={() => {
+                if (id === 'feedback' && menu !== id) setFeedback({ id: null, pending: false });
+                setMenu(id);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+        <AdminMonitoringLinks sidebar />
+      </aside>
+      <div className={workspace}>
+        <header className={cx(top, layout.row)}>
+          <span className={layout.subdued}>관리자 · {session.adminId}</span>
+          <Button variant="neutral" onClick={onLogout}>
+            관리자 로그아웃
+          </Button>
+        </header>
+        <main className={layout.content}>
+          {menu === 'dashboard' && (
+            <AdminDashboard
+              onUnauthorized={onUnauthorized}
+              onOpenFeedback={(id) => {
+                setFeedback({ id, pending: id === null });
+                setMenu('feedback');
+              }}
+            />
+          )}
+          {menu === 'feedback' && (
+            <AdminFeedback
+              adminId={session.adminId}
+              initialId={feedback.id}
+              pending={feedback.pending}
+              onUnauthorized={onUnauthorized}
+            />
+          )}
+          {menu === 'data' && <AdminServiceData onUnauthorized={onUnauthorized} />}
+          {menu === 'logs' && (
+            <>
+              <header className={cx(layout.row, layout.spaceBetween)}>
+                <h1>오류 조회</h1>
+                <AdminMonitoringLinks />
+              </header>
+              <AdminErrorExplorer onUnauthorized={onUnauthorized} />
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
 };
+
+const workspace = css`
+  min-width: 0;
+`;
+const entry = css`
+  min-height: 100dvh;
+  background: var(--color-page-subtle);
+  color: var(--color-ink);
+`;
+const top = css`
+  min-height: 3.25rem;
+  justify-content: flex-end;
+  padding: 0.55rem clamp(0.85rem, 2.4vw, 1.65rem);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+`;
+
 export default AdminPage;

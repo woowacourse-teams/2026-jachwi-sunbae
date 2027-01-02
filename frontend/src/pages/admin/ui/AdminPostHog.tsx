@@ -15,15 +15,14 @@ import AdminPostHogDetail from './AdminPostHogDetail';
 import * as styles from './AdminLogViewer.styles';
 
 type AdminPostHogProps = {
-  accessCode: string;
   onUnauthorized: () => void;
   onOpenServerLogs: (search: AdminLogSearch) => void;
 };
-const AdminPostHog = ({ accessCode, onUnauthorized, onOpenServerLogs }: AdminPostHogProps) => {
-  const [filters, setFilters] = useState<AdminPostHogSearch>({ environment: 'dev', period: '1h', severity: 'all' });
+const AdminPostHog = ({ onUnauthorized, onOpenServerLogs }: AdminPostHogProps) => {
+  const [filters, setFilters] = useState<AdminPostHogSearch>({ environment: 'prod', period: '24h', severity: 'all' });
   const [requestId, setRequestId] = useState('');
   const [selected, setSelected] = useState<AdminPostHogEvent | null>(null);
-  const { state, search } = useAdminPostHog(accessCode, onUnauthorized);
+  const { state, search } = useAdminPostHog(onUnauthorized);
   return (
     <section className={styles.panel} aria-labelledby="posthog-errors-title">
       <h2 id="posthog-errors-title">PostHog 프론트엔드 오류</h2>

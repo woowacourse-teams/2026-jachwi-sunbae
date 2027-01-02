@@ -16,7 +16,7 @@ describe('관리자 수집 제외', () => {
       PostHogConfig['before_send'],
       unknown[] | undefined
     >;
-    window.history.replaceState(null, '', '/admin');
+    window.history.replaceState(null, '', '/%61DMIN');
     for (const event of ['$autocapture', '$exception', '$snapshot', '$pageview']) {
       expect(beforeSend({ event, properties: { accessCode: 'never-collect' } } as never)).toBeNull();
     }

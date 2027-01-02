@@ -10,7 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jachwisunbae.admin.support.AdminTestCodes;
+import com.jachwisunbae.admin.support.AdminTestSession;
+import jakarta.servlet.http.Cookie;
 import com.jachwisunbae.feedback.service.FeedbackService;
 import com.jachwisunbae.support.IntegrationTest;
 import com.jachwisunbae.support.TestClock;
@@ -23,8 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -38,11 +37,6 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired TestClock clock;
     @Autowired FeedbackService feedbackService;
-
-    @DynamicPropertySource
-    static void adminCodes(final DynamicPropertyRegistry registry) {
-        registry.add("ADMIN_ACCESS_CODES", AdminTestCodes::configured);
-    }
 
     @Test
     void submitsAndListsOnlyOwnFeedback() throws Exception {
@@ -89,17 +83,31 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(updateStatus(id, "CLOSED").header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isUnauthorized());
 
-        String admin = "Admin " + AdminTestCodes.code(0);
-        mvc.perform(get(ADMIN_PATH).header(HttpHeaders.AUTHORIZATION, admin))
+        Cookie admin = AdminTestSession.login(mvc, jdbc, "operator-review");
+        mvc.perform(get(ADMIN_PATH).cookie(admin))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data[0].id").value(id.toString()));
-        mvc.perform(updateStatus(id, "PENDING").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.data.items[*].id").value(org.hamcrest.Matchers.hasItem(id.toString())));
+        mvc.perform(updateStatus(id, "PENDING").cookie(admin))
                 .andExpect(status().isBadRequest());
-        mvc.perform(updateStatus(id, "CLOSED").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(updateStatus(id, "CLOSED").cookie(admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(updateStatus(id, "CLOSED").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(review(id, "CLOSED", "", 1).cookie(admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(updateStatus(UUID.randomUUID(), "CLOSED").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(review(id, "IN_REVIEW", "이전 내용으로 덮기", 0).cookie(admin))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("FEEDBACK_REVIEW_CONFLICT"));
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).cookie(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.note").value(""))
+                .andExpect(jsonPath("$.data.history.length()").value(1))
+                .andExpect(jsonPath("$.data.history[0].adminId").value("operator-review"))
+                .andExpect(jsonPath("$.data.history[0].previousStatus").value("NEW"))
+                .andExpect(jsonPath("$.data.history[0].nextStatus").value("CLOSED"));
+        var anotherAdmin = AdminTestSession.login(mvc, jdbc, "another-reviewer");
+        mvc.perform(patch(ADMIN_PATH + "/{id}", id).cookie(anotherAdmin)
+                        .header(HttpHeaders.ORIGIN, AdminTestSession.ORIGIN).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_REVIEW\",\"note\":\"\",\"version\":1,\"expectedAdminId\":\"operator-review\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(updateStatus(UUID.randomUUID(), "CLOSED").cookie(admin))
                 .andExpect(status().isNotFound());
         mvc.perform(get(PATH).header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].status").value("CLOSED"));
@@ -116,22 +124,22 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isUnauthorized());
-        String admin = "Admin " + AdminTestCodes.code(0);
-        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
+        Cookie admin = AdminTestSession.login(mvc, jdbc, "operator-detail");
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).cookie(admin))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data.id").value(id.toString()))
-                .andExpect(jsonPath("$.data.type").value("BUG"))
-                .andExpect(jsonPath("$.data.content").value("의견 원문"))
-                .andExpect(jsonPath("$.data.status").value("NEW"))
-                .andExpect(jsonPath("$.data.createdAt").isString())
-                .andExpect(jsonPath("$.data.memberId").doesNotHaveJsonPath());
-        mvc.perform(updateStatus(id, "IN_REVIEW").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.data.feedback.id").value(id.toString()))
+                .andExpect(jsonPath("$.data.feedback.type").value("BUG"))
+                .andExpect(jsonPath("$.data.feedback.content").value("의견 원문"))
+                .andExpect(jsonPath("$.data.feedback.status").value("NEW"))
+                .andExpect(jsonPath("$.data.feedback.createdAt").isString())
+                .andExpect(jsonPath("$.data.feedback.memberId").doesNotHaveJsonPath());
+        mvc.perform(updateStatus(id, "IN_REVIEW").cookie(admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).cookie(admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("IN_REVIEW"));
-        mvc.perform(get(ADMIN_PATH + "/{id}", UUID.randomUUID()).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$.data.feedback.status").value("IN_REVIEW"));
+        mvc.perform(get(ADMIN_PATH + "/{id}", UUID.randomUUID()).cookie(admin))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEEDBACK_NOT_AVAILABLE"));
     }
@@ -141,23 +149,23 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         Instant created = Instant.parse("2026-12-28T07:00:00Z");
         clock.set(created);
         String member = login();
-        String admin = "Admin " + AdminTestCodes.code(0);
+        Cookie admin = AdminTestSession.login(mvc, jdbc, "operator-timestamp");
         UUID id = UUID.randomUUID();
         mvc.perform(submission(id, "의견").header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isCreated());
-        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(jsonPath("$.data.updatedAt").value(created.toString()));
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).cookie(admin))
+                .andExpect(jsonPath("$.data.feedback.updatedAt").value(created.toString()));
 
         Instant reviewed = created.plusSeconds(60);
         clock.set(reviewed);
-        mvc.perform(updateStatus(id, "IN_REVIEW").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(updateStatus(id, "IN_REVIEW").cookie(admin))
                 .andExpect(status().isNoContent());
         clock.advance(Duration.ofMinutes(1));
-        mvc.perform(updateStatus(id, "IN_REVIEW").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(review(id, "IN_REVIEW", "", 1).cookie(admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(get(ADMIN_PATH + "/{id}", id).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(jsonPath("$.data.createdAt").value(created.toString()))
-                .andExpect(jsonPath("$.data.updatedAt").value(reviewed.toString()));
+        mvc.perform(get(ADMIN_PATH + "/{id}", id).cookie(admin))
+                .andExpect(jsonPath("$.data.feedback.createdAt").value(created.toString()))
+                .andExpect(jsonPath("$.data.feedback.updatedAt").value(reviewed.toString()));
     }
 
     @Test
@@ -168,12 +176,12 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         mvc.perform(submission(expiredId, "만료될 의견").header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isCreated());
         clock.advance(Duration.ofDays(180));
-        String admin = "Admin " + AdminTestCodes.code(0);
-        mvc.perform(get(ADMIN_PATH).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
-        mvc.perform(get(ADMIN_PATH + "/{id}", expiredId).header(HttpHeaders.AUTHORIZATION, admin))
+        Cookie admin = AdminTestSession.login(mvc, jdbc, "operator-expiration");
+        mvc.perform(get(ADMIN_PATH).cookie(admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get(ADMIN_PATH + "/{id}", expiredId).cookie(admin))
                 .andExpect(status().isNotFound());
-        mvc.perform(updateStatus(expiredId, "CLOSED").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(updateStatus(expiredId, "CLOSED").cookie(admin))
                 .andExpect(status().isNotFound());
         feedbackService.deleteExpired();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE id = ?", Integer.class, expiredId.toString()))
@@ -182,12 +190,41 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
         member = login();
         mvc.perform(submission(withdrawnId, "삭제될 의견").header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isCreated());
+        mvc.perform(review(withdrawnId, "IN_REVIEW", "테스트 내부 메모", 0).cookie(admin))
+                .andExpect(status().isNoContent());
         mvc.perform(delete("/api/members/me").header(HttpHeaders.AUTHORIZATION, member))
                 .andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback WHERE id = ?", Integer.class,
                 withdrawnId.toString())).isZero();
-        mvc.perform(get(ADMIN_PATH + "/{id}", withdrawnId).header(HttpHeaders.AUTHORIZATION, admin))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feedback_reviews WHERE feedback_id = ?", Integer.class,
+                withdrawnId.toString())).isZero();
+        mvc.perform(get(ADMIN_PATH + "/{id}", withdrawnId).cookie(admin))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void filtersByCategoryKstDayAndLiteralContentBeforePaging() throws Exception {
+        clock.set(Instant.parse("2026-12-31T15:00:00Z"));
+        String member = login();
+        Cookie admin = AdminTestSession.login(mvc, jdbc, "operator-search");
+        for (int index = 0; index < 11; index++) {
+            mvc.perform(submission(UUID.randomUUID(), "고유검색 100% " + index).header(HttpHeaders.AUTHORIZATION, member))
+                    .andExpect(status().isCreated());
+        }
+        mvc.perform(submission(UUID.randomUUID(), "고유검색 100개").header(HttpHeaders.AUTHORIZATION, member))
+                .andExpect(status().isCreated());
+        mvc.perform(post(ADMIN_PATH + "/search").cookie(admin).header(HttpHeaders.ORIGIN, AdminTestSession.ORIGIN)
+                        .param("type", "BUG").param("status", "NEW").param("from", "2027-01-01").param("to", "2027-01-01")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"query\":\"고유검색 100%\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(11))
+                .andExpect(jsonPath("$.data.items.length()").value(10));
+        mvc.perform(get(ADMIN_PATH).cookie(admin).param("type", "SUGGESTION").param("from", "2027-01-01"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(post(ADMIN_PATH + "/search").cookie(admin).header(HttpHeaders.ORIGIN, AdminTestSession.ORIGIN)
+                        .param("type", "BUG").param("to", "2027-01-01").param("page", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"query\":\"고유검색 100%\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(11))
+                .andExpect(jsonPath("$.data.items.length()").value(1));
     }
 
     private String login() throws Exception {
@@ -200,8 +237,13 @@ class FeedbackSubmissionIntegrationTest extends IntegrationTest {
                 .content(mapper.writeValueAsString(Map.of("submissionId", id, "type", "BUG", "content", content)));
     }
 
-    private MockHttpServletRequestBuilder updateStatus(final UUID id, final String state) throws Exception {
-        return patch(ADMIN_PATH + "/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("status", state)));
+    private MockHttpServletRequestBuilder updateStatus(UUID id, String state) throws Exception {
+        return review(id, state, "", 0);
+    }
+
+    private MockHttpServletRequestBuilder review(UUID id, String state, String note, long version) throws Exception {
+        return patch(ADMIN_PATH + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.ORIGIN, AdminTestSession.ORIGIN)
+                .content(mapper.writeValueAsString(Map.of("status", state, "note", note, "version", version)));
     }
 }

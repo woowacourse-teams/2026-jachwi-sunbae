@@ -13,6 +13,9 @@ public enum ErrorCode {
 
     // 관리자 인증
     ADMIN_ACCESS_DENIED("관리자 인증이 필요합니다."),
+    ADMIN_ORIGIN_DENIED("관리자 작업이 허용된 출처인지 확인해 주세요."),
+    ADMIN_LOGIN_LIMIT("관리자 접속 시도 한도에 도달했습니다. 잠시 후 다시 시도해 주세요."),
+    ADMIN_PERIOD_INVALID("조회 기간은 7일, 30일 또는 90일을 선택해 주세요."),
     ADMIN_LOG_INPUT_INVALID("로그 조회 조건을 확인해 주세요."),
     ADMIN_POSTHOG_NOT_CONFIGURED("PostHog 조회용 API 키가 설정되지 않았습니다."),
     ADMIN_POSTHOG_INPUT_INVALID("PostHog 조회 조건을 확인해 주세요."),
@@ -81,6 +84,9 @@ public enum ErrorCode {
     // 사진
     FEEDBACK_INVALID_INPUT("의견 입력을 확인해 주세요."),
     FEEDBACK_SUBMISSION_MISMATCH("이 제출 식별자로 다른 의견을 보낼 수 없어요."),
+    FEEDBACK_FILTER_INVALID("의견 조회 조건을 확인해 주세요."),
+    FEEDBACK_REVIEW_CONFLICT("다른 관리자가 먼저 수정했습니다. 최신 의견을 다시 확인해 주세요."),
+    FEEDBACK_STATUS_TRANSITION_INVALID("변경할 수 없는 의견 상태입니다."),
     FEEDBACK_NOT_AVAILABLE("이 의견 접수를 이용할 수 없어요."),
     FEEDBACK_REQUEST_LIMIT_EXCEEDED("잠시 후 의견을 다시 보내 주세요."),
 

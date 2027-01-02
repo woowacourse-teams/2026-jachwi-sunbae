@@ -1,16 +1,19 @@
-# 읽기 전용 운영 관리자
+# 운영 관리자
 
 운영 배포는 prod 하나다. 아래 dev 조회 항목은 과거 로그 호환용으로 보존하며 새 dev 환경을 배포하지 않는다. 비밀값은 `/etc/jachwi-sunbae/app.env`에서 관리한다. 새 계정의 CloudWatch 수집·조회 권한은 별도로 준비한다.
 
-`/admin`에서 접속 코드를 입력하면 운영 통계, 최근 가입 회원, CloudWatch API 오류·요청 상세와 PostHog 프론트엔드 오류를 조회한다. 일반 회원 로그인과 별개이며, 관리자 화면 진입으로 익명 회원을 만들지 않는다.
+`/admin`에서 운영 통계와 최근 가입 회원을 읽고, 사용자 텍스트 의견의 상태와 내부 메모를 처리한다. CloudWatch·PostHog 오류 조회와 Grafana 운영 바로가기도 제공한다. 관리자 페이지 진입으로 익명 회원을 생성하지 않는다.
 
-## 접속 방식
+## 개인 관리자 접속
 
-- `/etc/jachwi-sunbae/app.env`의 `ADMIN_ACCESS_CODES`에 코드 10개를 쉼표로 구분해 설정한다. 코드의 길이·개수·중복을 별도로 검증하지 않으며 빈 설정은 접속을 허용하지 않는다.
-- 프론트는 입력 코드를 탭 메모리에만 보관하고 각 관리자 조회 요청에 `Authorization: Admin <접속 코드>`로 전달한다. 서버는 코드 목록에 포함되는지만 확인하며 잘못된 요청은 401을 반환한다.
-- 접속 시 운영 통계를 함께 조회하고, 회원 목록은 최근 가입한 20명만 표시한다. 로그아웃은 메모리의 코드를 지우며 새로고침하면 다시 입력한다.
-- 서버 세션·쿠키·CSRF·접속 횟수 제한·만료 정책·관리자 전용 캐시 정책은 없다. 기존 회원 JWT와 서비스 공통 CORS는 그대로 사용한다. 프론트 Origin은 기존 `CORS_ALLOWED_ORIGINS` 설정과 맞춘다.
-- 실제 코드와 운영 비밀은 Git이나 프론트 빌드 설정에 넣지 않는다. 테스트의 `test-only-admin-code-*`는 테스트 전용이다. 이 단계는 학습용 초기 구현이다.
+- Spring Boot와 기존 MySQL을 사용한다. Flyway V23 적용 후 운영 담당자는 `admin_accounts`에 운영자별 ID와 BCrypt 비용 12로 만든 코드 해시를 등록한다. 코드에는 비밀번호 관리자 등에서 생성한 URL 안전 난수 32바이트를 사용한다. 평문은 해당 운영자에게 승인된 비밀 전달 채널로 전달한다.
+- 브라우저는 코드 발급 요청에만 ID와 코드를 보내고 이후에는 관리자 API 경로 전용 `HttpOnly`, `Secure`, `SameSite=Strict` 쿠키를 사용한다. 서버는 세션 토큰의 다이제스트만 저장하며 유휴 30분, 절대 8시간을 적용한다. 세션 상태 확인 요청은 유휴 시간을 늘리지 않는다.
+- 변경 메서드는 `CORS_ALLOWED_ORIGINS`에 등록한 실제 관리 화면의 정확한 Origin을 검증한다. 기본 쿠키 보안 설정은 활성이다. HTTP로만 띄운 로컬 QA에서는 그 실행에 한해 `ADMIN_SESSION_COOKIE_SECURE=false`를 사용할 수 있다.
+- 로그인 시도는 서버 프로세스에서 5분 동안 계정별 8회, 클라이언트 IP별 30회로 제한한다. Nginx가 전달하는 클라이언트 IP 경계는 기존 의견 접수 제한과 같다. 서버가 여러 인스턴스로 늘어날 때는 중앙 제한 저장소를 검토한다.
+- 권한 회수는 트랜잭션에서 해당 계정을 비활성화하고 `session_version`을 올린다. 자격 증명을 재발급할 때도 해시를 교체하면서 세션 버전을 올린다. 이미 발급된 세션은 다음 관리자 요청부터 거절된다. 기존 운영 코드 목록 대신 개인 관리자 정보를 배포 시점에 준비한다.
+- 인증 정보가 없거나 세션이 만료되면 401, 허용하지 않은 변경 요청 출처는 403, 인증 시도 제한은 429로 응답한다. 로그아웃은 서버 세션을 회수하며 이미 종료된 세션의 로그아웃도 성공한다.
+
+초기 운영 인력과 기술 구성을 기준으로 개인 코드와 DB 세션을 사용한다. 조직 SSO와 MFA가 준비되면 인증 발급·회수 부담을 줄일 수 있으나 조직 계정 제공자와 앱의 권한 관리를 함께 운영해야 한다. 짧은 자체 서명 토큰도 고려했으나 즉시 회수에는 추가 상태 확인이 필요해 서버 세션을 선택했다.
 
 ## 표시하는 데이터
 
@@ -19,7 +22,7 @@
 - 전체 활성 매물: 활성 계정 소유이며 `properties.deleted_at IS NULL`인 매물.
 - 최근 가입 회원: 가입 시각·ID 내림차순 최대 20명. 회원 ID·가입 시각·활성 매물 수·활성 사진 수만 반환한다. 사진은 활성 매물에 속하고 삭제되지 않은 사진만 센다.
 
-요약과 최근 회원 목록은 각각 한 쿼리로 조회한다. 매물·사진 집계를 분리해 조인으로 개수가 부풀거나 N+1이 생기지 않게 한다. 회원 검색·페이지네이션은 포함하지 않는다. 통계는 접속 시점의 값이며 다시 접속하면 갱신된다. API 계약은 `AdminQueryController`의 Swagger 설명을 따른다.
+서비스 데이터의 요약과 최근 회원 목록은 각각 한 쿼리로 조회한다. 매물·사진 집계를 분리해 조인으로 개수가 부풀거나 N+1이 생기지 않게 한다. 회원 검색·페이지네이션은 포함하지 않는다. 통계는 조회 시점의 값이며 새로고침 버튼으로 다시 조회한다. API 계약은 `AdminQueryController`의 Swagger 설명을 따른다.
 
 ## 로그와 오류 추적
 
@@ -31,16 +34,26 @@
 
 - [CloudWatch 운영 대시보드](https://ap-northeast-2.console.aws.amazon.com/cloudwatch/home?region=ap-northeast-2#dashboards/dashboard/jachwi-sunbae-operations)
 - [PostHog 프로젝트](https://us.posthog.com/project/579863)
+- [Grafana 운영 대시보드](https://grafana.jachwi-sunbae.kr/d/jachwi-prod-mon/d7fa939?from=now-15m&to=now&timezone=browser&refresh=1m)
 
 각 서비스의 기존 권한으로 접속하고, 일반 회원 API 오류의 `request_id`를 CloudWatch 로그에서 찾는다. 관리자 API는 PostHog 수집 제외 대상이다.
 
+## 대시보드와 의견 운영
+
+- 기간 선택은 KST의 완료된 최근 7·30·90일이다. 현재 활성 계정·방 기록과 미처리 의견은 조회 시점의 값이다. 기간 신규 생성은 삭제·병합 여부와 관계없이 DB에 보존된 생성 행을 센다. 과거 물리 파기된 기록은 포함할 수 없으며, DB에서 테스트 데이터를 구별할 근거가 없는 경우 운영 DB 기록에 포함될 수 있다.
+- PostHog는 운영 환경, 내부 사용자 코호트 `520731`, 테스트·개발·목업 트래픽을 구분한다. 기간 고유 방문자 수는 일별 방문을 더하지 않고 별도로 계산한다. 전환율은 동일 기간에 방문과 방 기록 생성 성공이 모두 관찰된 사용자 수를 기간 고유 방문자 수로 나눈다. 동네 탐색은 지도 진입·검색 실행·동네 선택·경로 확인별 고유 사용자 수다. 방문이 0이면 전환율을 계산하지 않는다.
+- DB와 PostHog를 별도 요청으로 조회한다. 데이터가 수집된 근거 없이 0을 표시하지 않는다. PostHog 집계는 2분간 캐시하며 동시 외부 집계 두 건까지 허용한다. 장기 운영 시 PostHog 수신 시작일과 운영 DB 쿼리 비용을 확인한다.
+- 의견은 카테고리·상태·KST 접수 기간·내용으로 찾는다. 목록에는 최신순 10건씩 표시한다. 내용 검색어는 URL에 넣지 않는다. 상세와 상태·메모 변경에는 별도 관리자 세션이 필요하다.
+- 의견 처리는 접수 → 검토 중·처리 완료, 검토 중 → 처리 완료, 처리 완료 → 검토 중을 허용한다. 내부 메모는 선택 입력이고 최대 1,000자다. 버전이 다른 요청은 거절하며, 실제 변경을 관리자 ID·시각·이전/이후 상태·메모 변경 여부와 같은 트랜잭션으로 저장한다. 화면은 최신 이력 최대 100건을 표시한다.
+- 의견 원문과 최신 메모, 연결된 감사 이력은 회원 탈퇴 시 또는 접수 180일 이후 조회를 종료하고 파기한다. 내부 메모와 처리 이력은 관리자 상세에서만 반환한다.
+
 ## 확인 방법
 
-코드 일치·불일치·미설정, 최근 20명 정렬, KST 경계와 삭제·병합 제외, 접속·로그아웃·빈 목록·조회 실패, 관리자 로그와 PostHog 수집 제외, 일반 API 요청 ID 연결을 테스트한다.
+관리자 인증 성공·실패, 만료·회수·시도 제한, 의견 검색·버전 충돌과 처리 이력, 최근 20명 정렬, KST 경계와 삭제·병합 제외, 접속·로그아웃·빈 목록·조회 실패, 관리자 로그와 PostHog 수집 제외, 일반 API 요청 ID 연결을 테스트한다.
 
 백엔드는 `./gradlew test`와 `./gradlew testAll`, 프론트는 `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`를 실행한다. JDBC 테스트에는 Docker의 MySQL이 필요하다. 루트에서 `npm run format:docs`와 `npm run format:docs:check`를 실행한다.
 
-운영에서는 담당자가 환경변수 파일로 코드를 주입한 뒤 접속·조회·로그아웃과 DB 통계 대조, 관리자 로그·PostHog 제외, 일반 API의 요청 ID 교차 추적을 확인한다. 이 변경은 운영 리소스·비밀값·배포 파이프라인을 수정하지 않는다.
+운영에서는 담당자가 개인 계정과 코드 해시를 등록한 뒤 접속·조회·로그아웃과 DB 통계 대조, 관리자 로그·PostHog 제외, 일반 API의 요청 ID 교차 추적을 확인한다. 이 변경은 운영 리소스·비밀값·배포 파이프라인을 수정하지 않는다.
 
 ## CloudWatch Logs Insights 조회 구조
 
@@ -52,7 +65,7 @@
 4. 프론트가 같은 서버 조회 ID로 `GET /api/admin/log-queries/{queryId}`를 1초 간격으로 호출한다. AWS ID를 직접 전달하거나 서버가 발급하지 않은 ID를 사용하면 조회하지 않는다.
 5. `Scheduled`, `Running`은 `logs: null`이며 부분 결과를 표시하지 않는다. `Complete`일 때만 `logs` 배열을 표시하고 빈 배열은 조회 결과 없음으로 구분한다. `Failed`, `Cancelled`, `Timeout`은 별도의 오류 코드로 응답한다.
 
-두 API 모두 기존 `AdminAuthenticationFilter`와 공통 성공·오류 응답을 사용한다. 관리자 코드 저장·검증·로그아웃 방식은 동일하다. 요청·응답 계약과 오류 코드는 `AdminLogController`의 Swagger를 따른다.
+두 API 모두 기존 `AdminAuthenticationFilter`와 공통 성공·오류 응답을 사용한다. 두 API 모두 유효한 관리자 세션을 요구하며 조회를 시작할 때 허용 Origin을 검증한다. 요청·응답 계약과 오류 코드는 `AdminLogController`의 Swagger를 따른다.
 
 - SDK 호출 전체 제한은 5초, 시도 제한은 3초다. 응답 유실 시 `StartQuery` 중복 실행을 피하려고 SDK 자동 재시도를 끈다.
 - 동시 조회 시작과 동일 ID의 중복 폴링은 대기열에 쌓지 않고 `ADMIN_LOG_QUERY_LIMIT`로 즉시 거절한다.
@@ -116,7 +129,7 @@ Logs Insights 결과의 `member_id`는 API의 nullable `memberId`로 매핑한�
 
 ### 조회 실패 점검 순서
 
-1. 401이면 기존 접속 코드 설정과 `Authorization: Admin …` 전달을 확인한다. 회원 JWT나 새로운 세션은 사용하지 않는다.
+1. 401이면 관리자 세션 쿠키와 계정 상태를 확인한다. 403이면 변경 요청의 Origin 설정을 확인한다.
 2. `ADMIN_LOG_INPUT_INVALID`이면 환경·기간·상태와 요청 ID를 확인한다. 요청 ID는 영문·숫자·밑줄·하이픈 1~128자만 허용한다.
 3. `ADMIN_LOG_ACCESS_DENIED`이면 EC2 Role의 `StartQuery`, `GetQueryResults` 권한과 두 그룹의 ARN을 확인한다. 중단 실패 경고가 있으면 `StopQuery`도 확인한다.
 4. `ADMIN_LOG_GROUP_NOT_FOUND`이면 계정·리전과 선택 환경의 그룹이 실제 존재하는지 확인한다. 애플리케이션은 그룹을 생성하지 않는다.
@@ -137,13 +150,13 @@ Logs Insights 결과의 `member_id`는 API의 nullable `memberId`로 매핑한�
 6. Dev/Prod, 1시간/24시간/7일, 전체/4xx/5xx를 전환해 완료·빈 결과·실패를 구분하고 같은 조회 ID로 폴링하는지 확인한다. 화면을 닫은 뒤 장시간 실행 중 쿼리가 중단되는지도 확인한다. 실제 IAM 권한을 일부러 제거하지 않고 실패 상태는 테스트 대역으로 검증한다.
 7. 브라우저 네트워크에서 필요한 필드만 반환되는지, 로그·코드가 PostHog 이벤트나 녹화에 포함되지 않는지 확인한다. 서버 로그에도 관리자 입력·응답·AWS 원문이 없는지 확인한다.
 
-2026-11-11 로컬 검증에서는 `aws sts get-caller-identity`가 `NoCredentials: Unable to locate credentials`로 실패했다. 실제 IAM 권한 부족 여부와 dev/prod 로그 결과는 확인하지 못했다. 위 절차는 EC2 Role이 연결된 dev에서 추가 수행해야 하며 AWS 리소스·IAM·로그 수집·경보 정책은 변경하지 않았다.
+2026-11-11 로컬 검증에서는 `aws sts get-caller-identity`가 `NoCredentials: Unable to locate credentials`로 실패했다. 실제 IAM 권한 부족 여부와 dev/prod 로그 결과는 확인하지 못했다. 현재 권한과 조회 결과는 운영 EC2 Role로 읽기 전용 조회를 수행해 확인한다.
 
 ## PostHog 프론트엔드 오류 조회
 
 **오류 조회 → PostHog — 프론트엔드 오류**에서 환경, 기간(1시간/24시간/7일), 등급(전체/P0/P1/P2), 선택적인 요청 ID를 입력하고 조회한다. 최신 100건을 반환하고 자동 폴링·새로고침·재시도는 하지 않는다.
 
-1. 프론트가 기존 관리자 접속 코드로 `GET /api/admin/posthog-errors?environment=dev&period=1h&severity=all`을 요청한다. 요청 ID가 있으면 `requestId`를 추가한다.
+1. 프론트가 관리자 세션으로 `GET /api/admin/posthog-errors?environment=dev&period=1h&severity=all`을 요청한다. 요청 ID가 있으면 `requestId`를 추가한다.
 2. `AdminPostHogService`가 Spring `RestClient`로 `POST https://us.posthog.com/api/projects/579863/query/`를 호출한다. 서버의 개인 API 키를 Bearer 인증에 사용한다.
 3. 본문은 `query.kind: HogQLQuery`, 서버가 생성한 `query.query`, `refresh: force_blocking`이다. `$exception`만 조회하고 서버 시계 기준 시작·종료 시각, 환경·등급·요청 ID를 적용한다. 환경·기간·등급은 허용 목록, 요청 ID는 영문·숫자·밑줄·하이픈 1~128자로 검증한다. 임의 SQL/HogQL 입력은 받지 않는다.
 4. Query API의 `columns`와 `results`를 컬럼 이름으로 연결한다. 이벤트 ID·시각·사용자 식별자, 지정한 환경·화면·요청 속성과 예외 정보만 추출한다. 이벤트 전체, 쿼리 원문, API 키는 응답하지 않는다.
@@ -160,11 +173,11 @@ API 계약은 `AdminPostHogController`의 Swagger와 [PostHog SQL](https://posth
 
 ### 조회용 API 키 설정
 
-- `/etc/jachwi-sunbae/app.env`로 `POSTHOG_PERSONAL_API_KEY`를 설정한다. 기존 `ADMIN_ACCESS_CODES`도 계속 필요하다. 배포 파이프라인을 수정하지 않는다.
+- `/etc/jachwi-sunbae/app.env`로 `POSTHOG_PERSONAL_API_KEY`를 설정한다. 관리자 세션을 발급받은 운영 계정에만 조회를 제공한다. 배포 파이프라인을 수정하지 않는다.
 - 담당자가 PostHog의 개인 API 키 설정에서 프로젝트 `579863`에 대한 **Query 읽기** 권한을 가진 키를 발급한다. 권한 UI와 계정 접근 범위는 [개인 API 키 문서](https://posthog.com/docs/api/personal-api-keys)를 따른다.
 - 기존 브라우저 수집용 프로젝트 토큰은 이벤트 전송용이며 이 조회 키를 대체하지 않는다. 조회용 키는 프론트 환경변수·공개 설정·Git·응답·로그에 넣지 않는다. API 호스트는 수집 호스트 `us.i.posthog.com`과 다른 `us.posthog.com`이다.
 - 키가 비어 있으면 `503 ADMIN_POSTHOG_NOT_CONFIGURED`를 반환한다. 외부 호출 없이 빈 성공 응답으로 숨기지 않는다.
-- PostHog의 401·403·429·시간 초과·기타 장애는 각각 `502 ADMIN_POSTHOG_AUTH_FAILED`, `ADMIN_POSTHOG_ACCESS_DENIED`, `ADMIN_POSTHOG_RATE_LIMITED`, `ADMIN_POSTHOG_TIMEOUT`, `ADMIN_POSTHOG_UNAVAILABLE`로 구분한다. 관리자 접속 코드가 틀린 401과 PostHog 키 오류는 별개다. 원본 오류 응답·키·실행 쿼리를 로그나 응답에 연결하지 않는다.
+- PostHog의 401·403·429·시간 초과·기타 장애는 각각 `502 ADMIN_POSTHOG_AUTH_FAILED`, `ADMIN_POSTHOG_ACCESS_DENIED`, `ADMIN_POSTHOG_RATE_LIMITED`, `ADMIN_POSTHOG_TIMEOUT`, `ADMIN_POSTHOG_UNAVAILABLE`로 구분한다. 관리자 세션의 401과 PostHog 키 오류는 별개다. 원본 오류 응답·키·실행 쿼리를 로그나 응답에 연결하지 않는다.
 
 ### 사용자 식별과 서버 로그 연결
 
@@ -172,15 +185,13 @@ API 계약은 `AdminPostHogController`의 Swagger와 [PostHog SQL](https://posth
 
 오류 행을 선택하고 **서버 로그 확인**을 누르면 이벤트의 `request_id`와 해당 목록을 실제 조회했던 환경·기간으로 CloudWatch 탭의 기존 `useAdminLogs` 및 요청 상세를 실행한다. 조회 이후 필터 입력을 수정했더라도 원래 조회 조건을 사용한다. 요청 ID 검색에는 HTTP 오류 상태 필터를 적용하지 않으므로 HTTP 200 이후 프론트 파싱 오류도 추적할 수 있다. 요청 ID가 없으면 연결 버튼을 표시하지 않으며, 보존 기간 경과·수집 지연 등으로 서버 로그가 없으면 빈 결과를 안내한다. 이벤트·로그를 별도 DB에 복제하거나 동기화하지 않는다.
 
-### PostHog 실제 dev 검증 절차
+### PostHog 운영 검증 절차
 
-1. 담당자가 서버에 Query 읽기 권한의 개인 API 키를 주입하고 dev를 배포한다. 서버 설정·로그·브라우저 공개 설정에 키 원문이 노출되지 않는지 확인한다.
-2. 기존 코드로 `/admin`에 접속해 PostHog 탭에서 Dev/1시간/전체를 수동 조회한다. PostHog 콘솔의 `$exception` 시각·환경·등급·예외 목록과 비교한다. 결과가 없으면 콘솔에 실제 이벤트가 있는 기간을 선택한다.
+1. 운영 서버에 설정한 개인 API 키가 해당 프로젝트의 Query 읽기 권한을 가졌는지 확인한다. 서버 설정·로그·브라우저 공개 설정에 키 원문이 노출되지 않는지 확인한다.
+2. 개인 관리자 ID와 코드로 `/admin`에 접속해 PostHog 탭에서 Prod/24시간/전체를 수동 조회한다. PostHog 콘솔의 `$exception` 시각·환경·등급·예외 목록과 비교한다. 결과가 없으면 콘솔에 실제 이벤트가 있는 기간을 선택한다.
 3. 기존 인증 회원 이벤트에서 `member-123` 같은 식별자와 회원 ID를 대조하고 익명·과거 이벤트는 `-`인지 확인한다. 새로운 일반 회원 API 요청의 CloudWatch 완료 로그에도 `member_id`가 동일한 `request_id`로 남는지 확인한다.
 4. 요청 ID가 있는 기존 오류에서 **서버 로그 확인**을 눌러 환경·기간과 HTTP 200/4xx/5xx 상세를 대조한다. HTTP 200 이후 프론트 파싱 오류가 기록된 사례도 확인한다. 검증용 운영 장애를 만들지 않는다.
 5. 누락된 요청 ID·예외·스택과 빈 결과 안내, P0/P1/P2 필터, 긴 메시지 상세, 좁은 화면의 가로 스크롤을 확인한다. 외부 키 권한 변경 없이 실패 응답은 테스트 대역으로 검증한다.
 6. 관리자 호출·조회한 이벤트·로그가 PostHog 이벤트나 녹화로 다시 전송되지 않는지 확인하고 기존 통계·회원 조회·로그아웃도 확인한다.
 
 2026-11-11 로컬 환경에는 `POSTHOG_PERSONAL_API_KEY`가 없어 실제 프로젝트 Query API 결과를 확인하지 못했다. 공식 API·예외 문서와 설치된 PostHog SDK 타입을 기준으로 구현하고 HTTP 테스트 대역으로 검증했다. 실제 프로젝트의 권한, 저장 속성 및 스택 유무는 위 절차로 추가 확인해야 한다. AWS IAM·PostHog 프로젝트 설정은 변경하지 않았다.
-
-이번 범위에는 다중 인스턴스 조회 상태 공유, 로그 페이지네이션·내보내기, 관리자 인증 개선, 장애 분석·자동 복구를 포함하지 않는다.

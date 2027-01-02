@@ -144,8 +144,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpectedException(
             final Exception exception,
             final HttpServletRequest request) {
-        if (ApiRequestPath.isFeedback(request)) {
-            log.error("Unexpected feedback error: type={}", exception.getClass().getSimpleName());
+        if (ApiRequestPath.isFeedback(request) || ApiRequestPath.isWithin(request, "/api/admin")) {
+            log.error("Unexpected private request error: type={}", exception.getClass().getSimpleName());
             return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR);
         }
         RequestLoggingFilter.recordHandledServerError(request, exception);
@@ -205,7 +205,7 @@ public class GlobalExceptionHandler {
     private void logJachwiException(final JachwiException exception, final HttpStatus status,
                                     final HttpServletRequest request) {
         // 의견에는 요청 본문이나 저장소 키가 예외 원인에 포함될 수 있다.
-        if (ApiRequestPath.isFeedback(request)) {
+        if (ApiRequestPath.isFeedback(request) || ApiRequestPath.isWithin(request, "/api/admin")) {
             return;
         }
         if (status.is5xxServerError()) {

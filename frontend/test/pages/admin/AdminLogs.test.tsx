@@ -37,12 +37,12 @@ const done = (logs: AdminLogEntry[]) => success({ ...started, status: 'Complete'
 const renderLogs = (onUnauthorized = vi.fn()) =>
   render(
     <PublicConfigProvider config={{ apiBaseUrl: baseUrl }}>
-      <AdminLogs accessCode="test-only-code" onUnauthorized={onUnauthorized} />
+      <AdminLogs onUnauthorized={onUnauthorized} />
     </PublicConfigProvider>,
   );
 
 describe('관리자 CloudWatch 로그 조회', () => {
-  it('선택한 환경·기간·상태를 인증 헤더와 보내고 진행 중 부분 결과는 표시하지 않는다', async () => {
+  it('선택한 환경·기간·상태를 세션 인증과 보내고 진행 중 부분 결과는 표시하지 않는다', async () => {
     const user = userEvent.setup();
     const requests: Request[] = [];
     const start = vi.fn(({ request }: { request: Request }) => {
@@ -74,7 +74,7 @@ describe('관리자 CloudWatch 로그 조회', () => {
     expect(screen.getByRole('cell', { name: '123' })).toBeInTheDocument();
     expect(start).toHaveBeenCalledTimes(1);
     expect(new URL(requests[0].url).searchParams.toString()).toBe('environment=prod&period=7d&status=5xx');
-    for (const request of requests) expect(request.headers.get('Authorization')).toBe('Admin test-only-code');
+    for (const request of requests) expect(request.credentials).toBe('include');
   });
 
   it('목록의 요청을 선택하면 목록 조회 환경으로 상세 로그와 줄바꿈이 유지된 스택을 표시한다', async () => {

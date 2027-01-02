@@ -1,3 +1,10 @@
+import {
+  readArray,
+  readNullableInteger,
+  readNullableString,
+  readRecord,
+  readUtcDateTime,
+} from '@/shared/api/responseParsers';
 import type { PublicConfig } from '@/shared/config/publicConfigTypes';
 
 import { AdminApiError, describeAdminError, requestAdmin } from './adminApi';
@@ -30,18 +37,59 @@ export type AdminPostHogEvent = {
   exceptions: AdminPostHogException[] | null;
 };
 export type AdminPostHogResult = { startTime: string; endTime: string; events: AdminPostHogEvent[] };
-export const fetchAdminPostHogErrors = (
-  config: PublicConfig,
-  accessCode: string,
-  search: AdminPostHogSearch,
-  signal: AbortSignal,
-) =>
-  requestAdmin<AdminPostHogResult>(
-    config,
-    `/api/admin/posthog-errors?${new URLSearchParams(search)}`,
-    accessCode,
-    signal,
-  );
+const parseException = (raw: unknown): AdminPostHogException => {
+  const record = readRecord(raw);
+  return {
+    type: readNullableString(record, 'type', { allowEmpty: true }),
+    message: readNullableString(record, 'message', { allowEmpty: true }),
+    frames:
+      record.frames === null
+        ? null
+        : readArray(record, 'frames').map((value) => {
+            const frame = readRecord(value);
+            return {
+              filename: readNullableString(frame, 'filename', { allowEmpty: true }),
+              function: readNullableString(frame, 'function', { allowEmpty: true }),
+              line: readNullableInteger(frame, 'line'),
+              column: readNullableInteger(frame, 'column'),
+            };
+          }),
+  };
+};
+
+const parseEvent = (raw: unknown): AdminPostHogEvent => {
+  const event = readRecord(raw);
+  const str = (key: string) => readNullableString(event, key, { allowEmpty: true });
+  return {
+    eventId: str('eventId'),
+    timestamp: str('timestamp'),
+    distinctId: str('distinctId'),
+    memberId: readNullableInteger(event, 'memberId', 1),
+    environment: str('environment'),
+    platform: str('platform'),
+    screenRoute: str('screenRoute'),
+    errorCategory: str('errorCategory'),
+    severity: str('severity'),
+    requestMethod: str('requestMethod'),
+    requestPath: str('requestPath'),
+    responseStatus: readNullableInteger(event, 'responseStatus'),
+    errorCode: str('errorCode'),
+    requestId: str('requestId'),
+    exceptions: event.exceptions === null ? null : readArray(event, 'exceptions').map(parseException),
+  };
+};
+
+const parsePostHog = (raw: unknown): AdminPostHogResult => {
+  const record = readRecord(raw);
+  return {
+    startTime: readUtcDateTime(record, 'startTime'),
+    endTime: readUtcDateTime(record, 'endTime'),
+    events: readArray(record, 'events').map(parseEvent),
+  };
+};
+
+export const fetchAdminPostHogErrors = (config: PublicConfig, search: AdminPostHogSearch, signal: AbortSignal) =>
+  requestAdmin(config, `/api/admin/posthog-errors?${new URLSearchParams(search)}`, parsePostHog, { signal });
 
 const messages: Record<string, string> = {
   ADMIN_POSTHOG_NOT_CONFIGURED: '서버에 PostHog 조회용 API 키가 설정되지 않았습니다.',

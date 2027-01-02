@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/admin/log-queries")
-@Tag(name = "Admin logs", description = "Authorization: Admin <접속 코드>가 필요한 CloudWatch 로그 조회")
+@Tag(name = "Admin logs", description = "개인 관리자 세션이 필요한 CloudWatch 로그 조회")
 public class AdminLogController {
 
     private final AdminLogService service;

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,146 +12,165 @@ import { PublicConfigProvider } from '@/shared/config/PublicConfigContext';
 
 import { server } from '../../server';
 
-const baseUrl = 'http://localhost:8080';
+const base = 'http://localhost:8080/api';
+const instant = '2026-11-10T16:10:00Z';
 const summary = { activeAccounts: 1234, newAccountsToday: 12, activeProperties: 567 };
-const members = [{ memberId: 321, createdAt: '2026-11-10T16:10:00Z', activeProperties: 3, activePhotos: 7 }];
-const success = (data: unknown) => HttpResponse.json({ code: 'SUCCESS', message: '성공', data });
-const denied = () =>
-  HttpResponse.json({ code: 'ADMIN_ACCESS_DENIED', message: '인증 필요', errors: [] }, { status: 401 });
+const members = [{ memberId: 321, createdAt: instant, activeProperties: 3, activePhotos: 7 }];
+const result = (data: unknown) => HttpResponse.json({ code: 'SUCCESS', message: '성공', data });
+const denied = () => HttpResponse.json({ code: 'ADMIN_ACCESS_DENIED', errors: [] }, { status: 401 });
+const activeSession = () => ({
+  adminId: 'operator',
+  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  idleExpiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+});
+const dashboard = {
+  fetchedAt: instant,
+  from: '2026-10-12',
+  to: '2026-11-10',
+  summary,
+  daily: [{ day: '2026-11-10', newAccounts: 1, newRecords: 2 }],
+  receivedFeedback: 0,
+  pendingFeedback: 0,
+  recentPending: [],
+};
+const traffic = {
+  fetchedAt: instant,
+  collected: true,
+  visitors: 12,
+  converted: 1,
+  mapVisitors: 2,
+  searches: 1,
+  areaSelections: 1,
+  routeViews: 1,
+  daily: [{ day: '2026-11-10', visitors: 12 }],
+};
 const renderPage = (route = false) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PublicConfigProvider config={{ apiBaseUrl: baseUrl }}>
+      <PublicConfigProvider config={{ apiBaseUrl: base }}>
         <MemoryRouter initialEntries={['/admin']}>{route ? <AppRoutes /> : <AdminPage />}</MemoryRouter>
       </PublicConfigProvider>
     </QueryClientProvider>,
   );
 const handlers = () =>
   server.use(
-    http.get(`${baseUrl}/api/admin/summary`, () => success(summary)),
-    http.get(`${baseUrl}/api/admin/members`, () => success(members)),
+    http.get(`${base}/admin/sessions/current`, denied),
+    http.post(`${base}/admin/sessions`, () => result(activeSession())),
+    http.get(`${base}/admin/dashboard`, () => result(dashboard)),
+    http.get(`${base}/admin/dashboard/traffic`, () => result(traffic)),
+    http.get(`${base}/admin/summary`, () => result(summary)),
+    http.get(`${base}/admin/members`, () => result(members)),
   );
-const login = async (user: ReturnType<typeof userEvent.setup>, code = 'test-only-code') => {
-  await user.type(await screen.findByLabelText('접속 코드'), code);
+const login = async (user: ReturnType<typeof userEvent.setup>, code = 'test-only-admin-code') => {
+  const field = await screen.findByLabelText('관리자 ID');
+  if (field instanceof HTMLInputElement && field.value === '') await user.type(field, 'operator');
+  await user.type(screen.getByLabelText('접속 코드'), code);
   await user.click(screen.getByRole('button', { name: '접속하기' }));
 };
 
 describe('운영 관리자', () => {
-  it('관리자 첫 진입은 회원 생성과 세션 확인 요청 없이 접속 화면을 연다', async () => {
-    const memberLogin = vi.fn(() => denied());
-    const session = vi.fn(() => denied());
-    server.use(http.post(`${baseUrl}/api/auth/login`, memberLogin), http.get(`${baseUrl}/api/admin/session`, session));
+  it('관리자 첫 진입은 일반 회원을 만들지 않는다', async () => {
+    const memberLogin = vi.fn(denied);
+    handlers();
+    server.use(http.post(`${base}/auth/login`, memberLogin));
     renderPage(true);
     expect(await screen.findByRole('heading', { name: '관리자 접속' })).toBeInTheDocument();
     expect(memberLogin).not.toHaveBeenCalled();
-    expect(session).not.toHaveBeenCalled();
     expect(getAccessToken()).toBeNull();
   });
 
-  it('코드를 Authorization 헤더로 보내고 통계와 최근 회원을 표시한다', async () => {
+  it('로그인에만 개인 코드를 보내고 이후에는 관리자 쿠키로 서비스 데이터를 읽는다', async () => {
     const user = userEvent.setup();
     handlers();
-    const requests: Request[] = [];
-    server.use(
-      http.get(`${baseUrl}/api/admin/summary`, ({ request }) => {
-        requests.push(request);
-        return success(summary);
-      }),
-      http.get(`${baseUrl}/api/admin/members`, ({ request }) => {
-        requests.push(request);
-        return success(members);
-      }),
-    );
+    const post = vi.fn(async ({ request }: { request: Request }) => {
+      expect(await request.json()).toEqual({ adminId: 'operator', code: 'test-only-admin-code' });
+      return result(activeSession());
+    });
+    const membersHandler = vi.fn(({ request }: { request: Request }) => {
+      expect(request.headers.get('Authorization')).toBeNull();
+      expect(request.credentials).toBe('include');
+      return result(members);
+    });
+    server.use(http.post(`${base}/admin/sessions`, post), http.get(`${base}/admin/members`, membersHandler));
     renderPage();
     await login(user);
-    expect(await screen.findByText('1,234')).toBeInTheDocument();
+    expect(await screen.findByText('1,234개')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '서비스 데이터' }));
     expect(await screen.findByRole('rowheader', { name: '321' })).toBeInTheDocument();
     expect(screen.getByText(/2026\. 11\. 11\. (오전|AM) 1:10:00/)).toBeInTheDocument();
-    expect(screen.getByText(/실제 사람 수와 다릅니다/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /CloudWatch/ })).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(requests).toHaveLength(2);
-    for (const request of requests) {
-      expect(request.headers.get('Authorization')).toBe('Admin test-only-code');
-      expect(request.headers.get('X-Admin-Request')).toBeNull();
-      expect(request.headers.get('X-Admin-CSRF')).toBeNull();
-      expect(request.credentials).not.toBe('include');
-      expect(new URL(request.url).search).toBe('');
-      expect(request.body).toBeNull();
-    }
-    expect(screen.queryByRole('button', { name: '검색' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: '회원 목록 페이지' })).not.toBeInTheDocument();
+    expect(post).toHaveBeenCalledOnce();
+    expect(membersHandler).toHaveBeenCalledOnce();
   });
 
-  it('잘못된 코드 안내 후 대기 제한 없이 다시 접속한다', async () => {
+  it('잘못된 코드는 비우고 같은 ID로 다시 인증할 수 있다', async () => {
     const user = userEvent.setup();
     handlers();
+    let rejected = false;
     server.use(
-      http.get(`${baseUrl}/api/admin/summary`, ({ request }) =>
-        request.headers.get('Authorization') === 'Admin correct' ? success(summary) : denied(),
-      ),
+      http.post(`${base}/admin/sessions`, () => {
+        if (rejected) return result(activeSession());
+        rejected = true;
+        return denied();
+      }),
     );
     renderPage();
-    await login(user, 'incorrect');
-    expect(await screen.findByRole('alert')).toHaveTextContent('접속 코드를 확인해 주세요.');
+    await login(user, 'incorrect-admin-code');
+    expect(await screen.findByRole('alert')).toHaveTextContent('관리자 ID와 접속 코드를 확인해 주세요.');
     expect(screen.getByLabelText('접속 코드')).toHaveValue('');
-    await login(user, 'correct');
-    expect(await screen.findByText('1,234')).toBeInTheDocument();
+    await login(user);
+    expect(await screen.findByText('1,234개')).toBeInTheDocument();
   });
 
-  it('빈 회원 목록을 처리하고 조회 실패 시 다시 시도한다', async () => {
+  it('회원 조회 실패와 정상 빈 결과를 구분한다', async () => {
     const user = userEvent.setup();
     handlers();
-    const handler = vi.fn(() => new HttpResponse(null, { status: 500 }));
-    server.use(http.get(`${baseUrl}/api/admin/members`, handler));
+    server.use(http.get(`${base}/admin/members`, () => new HttpResponse(null, { status: 500 })));
     renderPage();
     await login(user);
+    await user.click(await screen.findByRole('button', { name: '서비스 데이터' }));
     expect(await screen.findByText('회원 목록을 불러오지 못했습니다.')).toBeInTheDocument();
-    server.use(http.get(`${baseUrl}/api/admin/members`, () => success([])));
+    server.use(http.get(`${base}/admin/members`, () => result([])));
     await user.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText('조회된 회원이 없습니다.')).toBeInTheDocument();
   });
 
-  it('조회가 401이면 회원 생성 없이 접속 화면으로 돌아간다', async () => {
+  it('관리자 조회가 401이면 운영 데이터를 지우고 접속 화면으로 돌아간다', async () => {
     const user = userEvent.setup();
     handlers();
-    server.use(http.get(`${baseUrl}/api/admin/members`, () => denied()));
+    server.use(http.get(`${base}/admin/dashboard`, denied));
     renderPage();
     await login(user);
-    expect(await screen.findByRole('heading', { name: '관리자 접속' })).toBeInTheDocument();
-    expect(getAccessToken()).toBeNull();
+    expect(await screen.findByText('관리자 세션이 종료되었습니다. 다시 접속해 주세요.')).toBeInTheDocument();
+    expect(screen.queryByText('1,234개')).not.toBeInTheDocument();
   });
 
-  it('로그아웃은 서버 요청 없이 코드를 지우고 다시 열어도 접속 화면을 표시한다', async () => {
+  it('로그아웃이 서버 세션을 회수하고 다시 진입해도 접속 화면을 표시한다', async () => {
     const user = userEvent.setup();
     handlers();
-    const logout = vi.fn(() => new HttpResponse(null, { status: 204 }));
-    server.use(http.delete(`${baseUrl}/api/admin/session`, logout));
+    const deleted = vi.fn(() => new HttpResponse(null, { status: 204 }));
+    server.use(http.delete(`${base}/admin/sessions/current`, deleted));
     const view = renderPage();
     await login(user);
     await user.click(await screen.findByRole('button', { name: '관리자 로그아웃' }));
+    await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
     expect(await screen.findByRole('heading', { name: '관리자 접속' })).toBeInTheDocument();
-    expect(screen.queryByText('1,234')).not.toBeInTheDocument();
-    expect(logout).not.toHaveBeenCalled();
     view.unmount();
     renderPage();
     expect(await screen.findByRole('heading', { name: '관리자 접속' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('rowheader', { name: '321' })).not.toBeInTheDocument());
   });
 
-  it('오류 조회 메뉴를 다녀와도 기존 통계·회원 목록과 모니터링 링크를 유지한다', async () => {
+  it('오류 조회에서 세 운영 도구 링크를 제공한다', async () => {
     const user = userEvent.setup();
     handlers();
     renderPage();
     await login(user);
-    await screen.findByRole('rowheader', { name: '321' });
-    await user.click(screen.getByRole('button', { name: '오류 조회' }));
-    expect(screen.getByRole('heading', { name: '오류 조회' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /CloudWatch/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /PostHog/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '대시보드·회원' }));
-    expect(screen.getByRole('rowheader', { name: '321' })).toBeVisible();
-    expect(screen.getByText('1,234')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '관리자 로그아웃' }));
-    expect(screen.getByRole('heading', { name: '관리자 접속' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /^오류 조회$/ }));
+    const links = within(within(screen.getByRole('main')).getByRole('group', { name: '외부 운영 도구' }));
+    expect(links.getByRole('link', { name: 'CloudWatch' })).toBeInTheDocument();
+    expect(links.getByRole('link', { name: 'PostHog' })).toBeInTheDocument();
+    expect(links.getByRole('link', { name: 'Grafana' })).toHaveAttribute(
+      'href',
+      'https://grafana.jachwi-sunbae.kr/d/jachwi-prod-mon/d7fa939?from=now-15m&to=now&timezone=browser&refresh=1m',
+    );
   });
 });

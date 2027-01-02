@@ -42,7 +42,7 @@ const renderExplorer = (onUnauthorized = vi.fn()) =>
   render(
     <StrictMode>
       <PublicConfigProvider config={{ apiBaseUrl: baseUrl }}>
-        <AdminErrorExplorer accessCode="test-only-code" onUnauthorized={onUnauthorized} />
+        <AdminErrorExplorer onUnauthorized={onUnauthorized} />
       </PublicConfigProvider>
     </StrictMode>,
   );
@@ -79,7 +79,7 @@ describe('관리자 PostHog 오류 조회', () => {
     expect(new URL(requests[0].url).searchParams.toString()).toBe(
       'environment=prod&period=7d&severity=P1&requestId=request-123',
     );
-    expect(requests[0].headers.get('Authorization')).toBe('Admin test-only-code');
+    expect(requests[0].credentials).toBe('include');
     expect(capture).not.toHaveBeenCalled();
     expect(requests).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'JSON parse failure' }));

@@ -25,7 +25,7 @@ type LogState =
   | { status: 'error'; search: AdminLogSearch; error: unknown }
   | { status: 'complete'; search: AdminLogSearch; query: AdminLogQuery };
 
-export const useAdminLogs = (accessCode: string, onUnauthorized: () => void) => {
+export const useAdminLogs = (onUnauthorized: () => void) => {
   const config = usePublicConfig();
   const active = useRef<AbortController | null>(null);
   const [state, setState] = useState<LogState>({ status: 'idle' });
@@ -39,10 +39,10 @@ export const useAdminLogs = (accessCode: string, onUnauthorized: () => void) => 
       const timeout = setTimeout(() => controller.abort(new DOMException('조회 시간 초과', 'TimeoutError')), 75000);
       setState({ status: 'loading', search: conditions });
       try {
-        let query = await createAdminLogQuery(config, accessCode, conditions, controller.signal);
+        let query = await createAdminLogQuery(config, conditions, controller.signal);
         while (query.status === 'Scheduled' || query.status === 'Running') {
           await waitForPoll(controller.signal);
-          query = await fetchAdminLogQuery(config, accessCode, query.queryId, controller.signal);
+          query = await fetchAdminLogQuery(config, query.queryId, controller.signal);
         }
         if (query.status !== 'Complete' || !Array.isArray(query.logs))
           throw new AdminApiError(null, 'ADMIN_LOG_UNAVAILABLE');
@@ -63,7 +63,7 @@ export const useAdminLogs = (accessCode: string, onUnauthorized: () => void) => 
         clearTimeout(timeout);
       }
     },
-    [config, accessCode, onUnauthorized],
+    [config, onUnauthorized],
   );
 
   return { state, search };
